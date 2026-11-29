@@ -1,0 +1,1484 @@
+using System;
+using System.Collections.Generic;
+using Kit;
+
+namespace Arena;
+
+// 玩法核心（不碰画布）：玩家、武器、敌人 AI、首领、地形危害、波次、强化与共鸣、角色技能。
+public class Enemy {
+    public int kind;
+    public double x; public double y; public double vx; public double vy;
+    public double r; public double hp; public double maxHp; public double speed; public double dmg;
+    public double flash; public double t; public int state; public double ang;
+    public double tx; public double ty; public double stun; public int pattern; public bool dead; public double spin;
+    public bool dummy; public double t2; public double alpha = 1; public bool hitByDash; public bool byBomb;
+}
+
+public class Bullet {
+    public double x; public double y; public double vx; public double vy;
+    public double r; public double dmg; public bool enemy; public bool reflected; public bool crit;
+    public int pierce; public double life; public bool dead; public bool homing; public int style;  // style 0 普通 1 霰弹 2 长矛 3 飞弹 4 无人机 5 冰锥 6 毒液
+    public List<Enemy> hitList;
+}
+
+public class Pickup { public double x; public double y; public int kind; public double life; public double t; }
+public class Portal { public double x; public double y; public int kind; public double t; }
+public class Pillar { public double x; public double y; public double r; public Pillar(double x, double y, double r) { this.x = x; this.y = y; this.r = r; } }
+public class Wall { public double x; public double y; public double w; public double h; public Wall(double x, double y, double w, double h) { this.x = x; this.y = y; this.w = w; this.h = h; } }
+public class Zone { public double x; public double y; public double r; public double life; public double warn; public int kind; }   // kind 0 冰面 1 毒池 2 临时毒液
+public class Shock { public double x; public double y; public double r; public double speed; public double max; public double dmg; public bool hit; public bool enemyOwned; }
+public class Beam { public double x; public double y; public double ang; public double len; public double rot; public double warn; public double life; public double dmg; }
+public class Bolt { public double x0; public double y0; public double x1; public double y1; public double life; }
+public class Trail { public double x; public double y; public double life; }
+
+public class ArGame {
+    public const double AX = 40;
+    public const double AY = 92;
+    public const double AW = 1200;
+    public const double AH = 608;
+
+    public const int PPlay = 0;
+    public const int PUpgrade = 1;
+    public const int POver = 2;
+
+    public const int MCampaign = 0;
+    public const int MEndless = 1;
+    public const int MDaily = 2;
+    public const int MTutorial = 3;
+
+    public int phase;
+    public int mode;
+    public int ch; public int weapon; public int map; public int dailyMod = -1;
+    public int difficulty = 1;
+    public int seed;
+    public KRng rng;
+    public Kit.Fx fx;
+    public double time; public double hitstop; public double slowT;
+    public bool won;
+    public int perkHp; public int perkStart;
+
+    // 玩家
+    public double px; public double py; public double pvx; public double pvy; public double aim;
+    public double hp; public double maxHp; public double shield; public double stamina;
+    public double dashT; public double dashDx; public double dashDy; public double iframes; public double afterT;
+    public double fireCd; public int shotCount;
+    public double parryT; public double parryCd; public double parryFlash; public double hurtFlash;
+    public double skill;                  // 0..100
+    public double vortexT; public double vortexX; public double vortexY;
+    public double domeT; public double droneT; public double droneCd; public double shadeFx; public double shadeX0; public double shadeY0;
+    public double muzzle;
+    public bool undyingUsed;
+    public List<double> trailX; public List<double> trailY;
+
+    // 输入
+    public double inMoveX; public double inMoveY; public bool inFire; public bool inParry; public bool inDash; public bool inSkill;
+    public double inAimX; public double inAimY;
+
+    public List<Enemy> enemies; public List<Bullet> bullets; public List<Pickup> pickups; public List<Portal> portals;
+    public List<Pillar> pillars; public List<Wall> walls; public List<Zone> zones; public List<Shock> shocks; public List<Beam> beams;
+    public List<Bolt> bolts; public List<Trail> fireTrail;
+    public double stormT;
+
+    // 波次
+    public int wave; public int toSpawn; public double spawnCd; public double waveBanner; public double clearDelay; public bool bossWave; public Enemy boss; public int bossId;
+    public int lastWave;          // 胜利波次（征程 20，每日 10，无尽 0）
+    public bool tutorial;
+
+    // 统计
+    public int kills; public int score; public int combo; public int bestCombo; public double comboT;
+    public int perfects; public int shots; public int hits; public double dmgTaken; public double waveDmg;
+    public int reflectKills; public int bomberKills; public int skillsUsed; public int noHitWaves; public int bossKills; public int[] bossKilled;
+    public int deathKind = -1; public int deathHow;   // how: 0 接触 1 弹幕 2 爆炸 3 地形 4 首领技能
+    public int banked;
+
+    // 强化
+    public int[] lv; public int[] offer; public int[] offerWpn; public double offerT; public int rerolls; public int rerollBase;
+    public int epics; public bool resoShown;
+
+    public ArGame() {
+        ArData.Init();
+        this.rng = new KRng(1);
+        this.fx = new Kit.Fx();
+        this.enemies = new List<Enemy>(); this.bullets = new List<Bullet>(); this.pickups = new List<Pickup>(); this.portals = new List<Portal>();
+        this.pillars = new List<Pillar>(); this.walls = new List<Wall>(); this.zones = new List<Zone>(); this.shocks = new List<Shock>(); this.beams = new List<Beam>();
+        this.bolts = new List<Bolt>(); this.fireTrail = new List<Trail>();
+        this.trailX = new List<double>(); this.trailY = new List<double>();
+        this.lv = new int[ArData.ups.Count];
+        this.offer = new int[3]; this.offerWpn = new int[3];
+        this.bossKilled = new int[4];
+        this.BuildMap(0);
+    }
+
+    // ---------------- 地图 ----------------
+    public void BuildMap(int m) {
+        this.map = m;
+        this.pillars.Clear(); this.walls.Clear(); this.zones.Clear();
+        if (m == 0) {
+            this.pillars.Add(new Pillar(AX + 300, AY + 190, 34)); this.pillars.Add(new Pillar(AX + AW - 300, AY + 190, 34));
+            this.pillars.Add(new Pillar(AX + 300, AY + AH - 190, 34)); this.pillars.Add(new Pillar(AX + AW - 300, AY + AH - 190, 34));
+            this.pillars.Add(new Pillar(AX + AW / 2, AY + AH / 2, 46));
+        } else if (m == 1) {
+            this.walls.Add(new Wall(AX + 250, AY + 96, 34, 190));
+            this.walls.Add(new Wall(AX + AW - 284, AY + AH - 286, 34, 190));
+            this.walls.Add(new Wall(AX + AW - 500, AY + 150, 230, 34));
+            this.walls.Add(new Wall(AX + 270, AY + AH - 184, 230, 34));
+            this.pillars.Add(new Pillar(AX + AW / 2, AY + AH / 2, 38));
+            this.AddZone(AX + 170, AY + AH - 120, 95, 0); this.AddZone(AX + AW - 170, AY + 120, 95, 0);
+            this.AddZone(AX + AW / 2 - 200, AY + 140, 80, 0); this.AddZone(AX + AW / 2 + 210, AY + AH - 140, 85, 0);
+        } else if (m == 2) {
+            double[] ps = new double[] { 220, 150, 560, 110, 980, 170, 240, 470, 700, 500, 1010, 440 };
+            for (int i = 0; i + 1 < ps.Length; i = i + 2) { this.pillars.Add(new Pillar(AX + ps[i], AY + ps[i + 1], 24)); }
+            this.AddZone(AX + 380, AY + 300, 88, 1); this.AddZone(AX + 830, AY + 250, 80, 1); this.AddZone(AX + 600, AY + 520, 70, 1);
+        } else {
+            this.pillars.Add(new Pillar(AX + 170, AY + 140, 32)); this.pillars.Add(new Pillar(AX + AW - 170, AY + 140, 32));
+            this.pillars.Add(new Pillar(AX + 170, AY + AH - 140, 32)); this.pillars.Add(new Pillar(AX + AW - 170, AY + AH - 140, 32));
+            this.pillars.Add(new Pillar(AX + AW / 2, AY + AH / 2, 26));
+        }
+    }
+    void AddZone(double x, double y, double r, int kind) {
+        Zone z = new Zone(); z.x = x; z.y = y; z.r = r; z.kind = kind; z.life = 1e9;
+        this.zones.Add(z);
+    }
+
+    // ---------------- 开局 ----------------
+    public void NewRun(int mode, int ch, int weapon, int map, int seed, int startWave) {
+        this.mode = mode; this.ch = ch; this.weapon = weapon; this.seed = seed;
+        this.rng = new KRng(seed);
+        this.BuildMap(map);
+        this.enemies.Clear(); this.bullets.Clear(); this.pickups.Clear(); this.portals.Clear(); this.shocks.Clear(); this.beams.Clear();
+        this.bolts.Clear(); this.fireTrail.Clear(); this.trailX.Clear(); this.trailY.Clear();
+        for (int i = 0; i < this.lv.Length; i = i + 1) { this.lv[i] = 0; }
+        for (int i = 0; i < 4; i = i + 1) { this.bossKilled[i] = 0; }
+        CharDef cd = ArData.chars[ch];
+        this.px = AX + AW / 2; this.py = AY + AH / 2 + 150; this.pvx = 0; this.pvy = 0;
+        if (map == 1) { this.py = AY + AH / 2 + 110; }
+        this.aim = -Math.PI / 2;
+        this.maxHp = cd.hp + 10 * this.perkHp;
+        if (this.dailyMod == 1) { this.maxHp = Math.Round(this.maxHp / 2); }
+        this.hp = this.maxHp; this.stamina = 100; this.shield = 0;
+        this.dashT = 0; this.iframes = 0; this.fireCd = 0; this.parryT = 0; this.parryCd = 0; this.afterT = 0;
+        this.skill = 0; this.vortexT = 0; this.domeT = 0; this.droneT = 0; this.hitstop = 0; this.slowT = 0; this.stormT = 6;
+        this.kills = 0; this.score = 0; this.combo = 0; this.bestCombo = 0; this.comboT = 0;
+        this.perfects = 0; this.dmgTaken = 0; this.shots = 0; this.hits = 0; this.time = 0; this.reflectKills = 0; this.bomberKills = 0;
+        this.skillsUsed = 0; this.noHitWaves = 0; this.bossKills = 0; this.deathKind = -1; this.banked = 0; this.epics = 0;
+        this.undyingUsed = false; this.won = false; this.resoShown = false;
+        this.boss = null;
+        this.phase = PPlay;
+        this.tutorial = mode == MTutorial;
+        this.lastWave = mode == MCampaign ? 20 : (mode == MDaily ? 10 : 0);
+        if (this.perkStart > 0 && !this.tutorial) {
+            List<int> commons = new List<int>();
+            for (int i = 0; i < ArData.ups.Count; i = i + 1) { if (ArData.ups[i].rarity == 0) { commons.Add(i); } }
+            this.Apply(commons[this.rng.Range(commons.Count)]);
+        }
+        this.wave = startWave - 1;
+        if (this.tutorial) { this.wave = 0; this.toSpawn = 0; return; }
+        this.StartWave();
+    }
+
+    public int Lv(int id) { return this.lv[id]; }
+    public int TagCount(int tag) {
+        int n = 0;
+        for (int i = 0; i < this.lv.Length; i = i + 1) { if (ArData.ups[i].tag == tag && this.lv[i] > 0) { n = n + 1; } }
+        return n;
+    }
+    public bool Reso(int tag) { return this.TagCount(tag) >= 3; }
+    public int ResoCount() { int n = 0; for (int t = 0; t < 5; t = t + 1) { if (this.Reso(t)) { n = n + 1; } } return n; }
+
+    // ---------------- 波次 ----------------
+    public void StartWave() {
+        this.wave = this.wave + 1;
+        this.bossWave = this.wave % 5 == 0;
+        int n = 6 + this.wave * 4;
+        if (n > 64) { n = 64; }
+        if (this.wave <= 2) { n = 4 + this.wave * 3; }
+        if (this.dailyMod == 0) { n = (int)(n * 1.4); }
+        if (this.bossWave) { n = 2 + this.wave / 3; }
+        this.toSpawn = n;
+        this.spawnCd = 1.2;
+        this.waveBanner = 2.6;
+        this.clearDelay = 0;
+        this.waveDmg = 0;
+        if (this.lv[14] > 0) { this.shield = 25 * this.lv[14]; }
+        if (this.bossWave) {
+            int k = (this.wave / 5 - 1) % 4;
+            int[] order = new int[] { (this.map + 1) % 4, (this.map + 2) % 4, (this.map + 3) % 4, this.map };
+            if (this.mode == MDaily) { order = new int[] { (this.map + 1) % 4, this.map, 0, 0 }; }
+            this.bossId = order[k];
+            this.OpenPortal(AX + AW / 2, AY + 150, 5 + this.bossId);
+            ArAudio.Boss();
+        } else {
+            ArAudio.Wave();
+        }
+    }
+
+    double DiffHp() { return this.difficulty == 0 ? 0.75 : (this.difficulty == 2 ? 1.3 : 1.0); }
+    double DiffDmg() { return this.difficulty == 0 ? 0.6 : (this.difficulty == 2 ? 1.35 : 1.0); }
+
+    int PickKind() {
+        List<int> pool = new List<int>();
+        pool.Add(0); pool.Add(0); pool.Add(0);
+        if (this.wave >= 2) { pool.Add(1); pool.Add(1); }
+        if (this.wave >= 3) { pool.Add(3); pool.Add(3); }
+        if (this.wave >= 4) { pool.Add(2); }
+        if (this.wave >= 6) { pool.Add(9); pool.Add(9); }
+        if (this.wave >= 8) { pool.Add(10); pool.Add(10); }
+        if (this.wave >= 11) { pool.Add(1); pool.Add(2); pool.Add(10); }
+        // 地图偏好
+        if (this.map == 1 && this.wave >= 4) { pool.Add(2); }
+        if (this.map == 2 && this.wave >= 3) { pool.Add(3); pool.Add(9); }
+        if (this.map == 3 && this.wave >= 2) { pool.Add(1); pool.Add(0); }
+        return pool[this.rng.Range(pool.Count)];
+    }
+
+    void OpenPortal(double x, double y, int kind) {
+        Portal p = new Portal();
+        p.x = x; p.y = y; p.kind = kind; p.t = ArData.IsBoss(kind) ? 1.6 : 0.9;
+        this.portals.Add(p);
+    }
+
+    void SpawnTick(double dt) {
+        if (this.toSpawn <= 0 || this.tutorial) { return; }
+        this.spawnCd = this.spawnCd - dt;
+        int alive = this.enemies.Count + this.portals.Count;
+        int cap = 9 + this.wave * 2;
+        if (cap > 28) { cap = 28; }
+        if (this.spawnCd > 0 || alive >= cap) { return; }
+        int group = (this.wave <= 2 ? 1 : 2) + this.rng.Range(this.wave >= 4 ? 3 : 2);
+        for (int g = 0; g < group && this.toSpawn > 0; g = g + 1) {
+            double x = 0; double y = 0;
+            for (int tries = 0; tries < 16; tries = tries + 1) {
+                int side = this.rng.Range(4);
+                double u = this.rng.Unit();
+                if (side == 0) { x = AX + 50 + u * (AW - 100); y = AY + 50; }
+                else if (side == 1) { x = AX + 50 + u * (AW - 100); y = AY + AH - 50; }
+                else if (side == 2) { x = AX + 50; y = AY + 50 + u * (AH - 100); }
+                else { x = AX + AW - 50; y = AY + 50 + u * (AH - 100); }
+                double dx = x - this.px; double dy = y - this.py;
+                if (dx * dx + dy * dy > 280 * 280 && !this.Solid(x, y, 20)) { break; }
+            }
+            this.OpenPortal(x, y, this.bossWave ? 0 : this.PickKind());
+            this.toSpawn = this.toSpawn - 1;
+        }
+        this.spawnCd = Math.Max(0.85, 1.9 - this.wave * 0.05);
+    }
+
+    public Enemy Spawn(int kind, double x, double y) {
+        Enemy e = new Enemy();
+        e.kind = kind; e.x = x; e.y = y;
+        int w = Math.Max(1, this.wave);
+        double mapK = this.map == 1 ? 1.1 : (this.map == 3 ? 1.15 : 1.0);
+        double hs = (1 + 0.21 * (w - 1)) * (w > 20 ? Math.Pow(1.12, w - 20) : 1) * this.DiffHp() * mapK;
+        double ss = 1 + Math.Min(0.3, 0.02 * (w - 1));
+        if (this.dailyMod == 3) { ss = ss * 1.2; }
+        double ds = this.DiffDmg() * (1 + Math.Min(1.0, 0.05 * (w - 1)) + (w > 20 ? 0.06 * (w - 20) : 0)) * mapK;
+        if (kind == 0) { e.r = 13; e.hp = 22; e.speed = 180; e.dmg = 10; }
+        else if (kind == 1) { e.r = 15; e.hp = 30; e.speed = 110; e.dmg = 12; e.t = 1.4 + this.rng.Unit(); }
+        else if (kind == 2) { e.r = 24; e.hp = 110; e.speed = 62; e.dmg = 22; e.t = 1.5; }
+        else if (kind == 3) { e.r = 18; e.hp = 42; e.speed = 95; e.dmg = 12; }
+        else if (kind == 4) { e.r = 10; e.hp = 12; e.speed = 195; e.dmg = 7; }
+        else if (kind == 9) { e.r = 14; e.hp = 18; e.speed = 200; e.dmg = 20; }
+        else if (kind == 10) { e.r = 19; e.hp = 60; e.speed = 85; e.dmg = 14; }
+        else {
+            e.r = kind == 6 ? 54 : (kind == 8 ? 40 : 48);
+            e.hp = kind == 6 ? 1700 : (kind == 7 ? 1500 : (kind == 8 ? 1350 : 1450));
+            e.speed = kind == 6 ? 45 : 55; e.dmg = 24; e.t = 2.0;
+            int idx = Math.Max(0, w / 5 - 1);
+            e.hp = e.hp * (idx == 0 ? 0.65 : 1 + 0.6 * idx) * (w > 20 ? Math.Pow(1.12, w - 20) : 1);
+            if (idx == 0) { e.dmg = e.dmg * 0.75; }
+            this.boss = e;
+        }
+        e.hp = e.hp * (ArData.IsBoss(kind) ? this.DiffHp() : hs); e.maxHp = e.hp; e.dmg = e.dmg * ds;
+        if (!ArData.IsBoss(kind)) { e.speed = e.speed * ss; }
+        e.ang = Math.Atan2(this.py - y, this.px - x);
+        this.enemies.Add(e);
+        return e;
+    }
+
+    // ---------------- 主更新 ----------------
+    public void Update(double dt) {
+        this.fx.Update(dt);
+        if (this.parryFlash > 0) { this.parryFlash = this.parryFlash - dt; }
+        if (this.hurtFlash > 0) { this.hurtFlash = this.hurtFlash - dt; }
+        for (int i = this.bolts.Count - 1; i >= 0; i = i - 1) { this.bolts[i].life = this.bolts[i].life - dt; if (this.bolts[i].life <= 0) { this.bolts.RemoveAt(i); } }
+        if (this.phase != PPlay) { this.offerT = this.offerT + dt; return; }
+        if (this.hitstop > 0) { this.hitstop = this.hitstop - dt; return; }
+        this.time = this.time + dt;
+        double edt = dt;
+        if (this.slowT > 0) { this.slowT = this.slowT - dt; edt = dt * 0.35; }
+        if (this.waveBanner > 0) { this.waveBanner = this.waveBanner - dt; }
+        if (this.muzzle > 0) { this.muzzle = this.muzzle - dt; }
+        if (this.afterT > 0) { this.afterT = this.afterT - dt; }
+        if (this.comboT > 0) { this.comboT = this.comboT - dt; if (this.comboT <= 0) { this.combo = 0; } }
+        if (this.Reso(4)) { this.hp = Math.Min(this.maxHp, this.hp + 1.5 * dt); }
+        if (this.lv[19] > 0) { this.AddSkill(3 * dt, false); }
+        this.UpdatePlayer(dt);
+        this.SpawnTick(dt);
+        this.UpdatePortals(dt);
+        this.UpdateEnemies(edt);
+        this.UpdateBullets(dt, edt);
+        this.UpdatePickups(dt);
+        this.UpdateSkills(dt);
+        this.UpdateHazards(dt, edt);
+        this.Cleanup();
+        if (this.hp <= 0) {
+            if (this.lv[18] > 0 && !this.undyingUsed) {
+                this.undyingUsed = true;
+                this.hp = this.maxHp * 0.5; this.iframes = 1.5;
+                this.fx.Flash(0xFF5BF0A0, 0.9); this.fx.Shake(10);
+                this.fx.Text(this.px, this.py - 40, "不屈！", 0xFF5BF0A0, 28);
+                this.Shockwave(this.px, this.py, 160, 40);
+                ArAudio.Upgrade();
+            } else {
+                this.hp = 0;
+                this.phase = POver; this.won = false;
+                this.offerT = 0;
+                this.fx.Burst(this.px, this.py, 60, ArData.chars[this.ch].color, 420, 6);
+                this.fx.Shake(16);
+                ArAudio.Over();
+                return;
+            }
+        }
+        if (!this.tutorial && this.toSpawn <= 0 && this.enemies.Count == 0 && this.portals.Count == 0) {
+            this.clearDelay = this.clearDelay + dt;
+            if (this.clearDelay > 1.1) { this.WaveCleared(); }
+        }
+    }
+
+    void WaveCleared() {
+        if (this.waveDmg <= 0 && this.wave >= 5) { this.noHitWaves = this.noHitWaves + 1; }
+        this.score = this.score + 50 * this.wave;
+        if (this.lastWave > 0 && this.wave >= this.lastWave) {
+            this.phase = POver; this.won = true; this.offerT = 0;
+            this.fx.Confetti(G.W / 2, AY + 40, 80, 600);
+            ArAudio.Win();
+            return;
+        }
+        this.OpenUpgrade();
+    }
+
+    public double MoveSpeed() {
+        double s = ArData.chars[this.ch].speed * (1 + 0.1 * this.lv[8]);
+        if (this.dailyMod == 3) { s = s * 1.2; }
+        if (this.InZone(this.px, this.py, 1)) { s = s * 0.6; }
+        return s;
+    }
+    public double DmgMul() {
+        double m = 1 + 0.2 * this.lv[1];
+        if (this.afterT > 0) { m = m * 1.5; }
+        if (this.dailyMod == 1) { m = m * 2; }
+        return m;
+    }
+
+    public bool InZone(double x, double y, int kind) {
+        for (int i = 0; i < this.zones.Count; i = i + 1) {
+            Zone z = this.zones[i];
+            if (z.warn > 0) { continue; }
+            if ((z.kind == kind || (kind == 1 && z.kind == 2)) && (x - z.x) * (x - z.x) + (y - z.y) * (y - z.y) < z.r * z.r) { return true; }
+        }
+        return false;
+    }
+
+    void UpdatePlayer(double dt) {
+        this.aim = Math.Atan2(this.inAimY - this.py, this.inAimX - this.px);
+        double mx = this.inMoveX; double my = this.inMoveY;
+        double ml = Math.Sqrt(mx * mx + my * my);
+        if (ml > 1) { mx = mx / ml; my = my / ml; }
+        if (this.iframes > 0) { this.iframes = this.iframes - dt; }
+        this.stamina = Math.Min(100, this.stamina + dt * 34 * (1 + 0.25 * this.lv[8]));
+        double cost = this.ch == 1 ? 18 : 30;
+        if (this.inDash && this.dashT <= 0 && this.stamina >= cost) {
+            double dx = mx; double dy = my;
+            if (ml < 0.1) { dx = Math.Cos(this.aim); dy = Math.Sin(this.aim); }
+            double l = Math.Sqrt(dx * dx + dy * dy);
+            this.dashDx = dx / l; this.dashDy = dy / l;
+            this.dashT = 0.16; this.iframes = Math.Max(this.iframes, 0.24);
+            this.stamina = this.stamina - cost;
+            for (int i = 0; i < this.enemies.Count; i = i + 1) { this.enemies[i].hitByDash = false; }
+            ArAudio.Dash();
+            this.fx.Burst(this.px, this.py, 10, 0xFF9AF4FF, 160, 3);
+        }
+        if (this.dashT > 0) {
+            this.dashT = this.dashT - dt;
+            this.pvx = this.dashDx * 880; this.pvy = this.dashDy * 880;
+            if (this.Reso(2)) { Trail t = new Trail(); t.x = this.px; t.y = this.py; t.life = 2.0; this.fireTrail.Add(t); }
+            if (this.lv[20] > 0) {
+                for (int i = 0; i < this.enemies.Count; i = i + 1) {
+                    Enemy e = this.enemies[i];
+                    if (e.hitByDash || e.dead) { continue; }
+                    if (this.Dist(e.x, e.y, this.px, this.py) < e.r + 24) { e.hitByDash = true; this.Damage(e, 30 * this.DmgMul(), this.dashDx, this.dashDy, true, 0); }
+                }
+            }
+            if (this.dashT <= 0) {
+                this.pvx = this.pvx * 0.35; this.pvy = this.pvy * 0.35;
+                if (this.lv[7] > 0) { this.Shockwave(this.px, this.py, 80 + 15 * this.lv[7], (18 + 12 * this.lv[7]) * this.DmgMul()); }
+                if (this.lv[9] > 0) { this.afterT = 1.0; }
+            }
+        } else {
+            double sp = this.MoveSpeed();
+            double ax = mx * sp - this.pvx; double ay = my * sp - this.pvy;
+            double rate = ml > 0.1 ? 14 : 10;
+            if (this.InZone(this.px, this.py, 0)) { rate = 2.2; }
+            this.pvx = this.pvx + ax * Math.Min(1, rate * dt);
+            this.pvy = this.pvy + ay * Math.Min(1, rate * dt);
+        }
+        this.px = this.px + this.pvx * dt; this.py = this.py + this.pvy * dt;
+        this.CollidePlayer(14);
+        this.trailX.Insert(0, this.px); this.trailY.Insert(0, this.py);
+        while (this.trailX.Count > 10) { this.trailX.RemoveAt(this.trailX.Count - 1); this.trailY.RemoveAt(this.trailY.Count - 1); }
+        if (this.fireCd > 0) { this.fireCd = this.fireCd - dt; }
+        if (this.inFire && this.fireCd <= 0 && this.dashT <= 0) { this.Fire(); }
+        if (this.parryCd > 0) { this.parryCd = this.parryCd - dt; }
+        if (this.parryT > 0) { this.parryT = this.parryT - dt; }
+        if (this.inParry && this.parryCd <= 0) {
+            this.parryT = this.ParryWindow();
+            this.parryCd = 0.55;
+            ArAudio.Parry();
+        }
+        if (this.inSkill && this.skill >= 100) { this.UseSkill(); }
+    }
+
+    public double ParryWindow() { return 0.18 + 0.04 * this.lv[4] + (this.ch == 0 ? 0.04 : 0); }
+    public double ParryRadius() { return 50 + 8 * this.lv[4]; }
+
+    // ---------------- 武器 ----------------
+    void Fire() {
+        WeaponDef w = ArData.weapons[this.weapon];
+        this.fireCd = w.interval * Math.Pow(0.85, this.lv[0]);
+        this.shots = this.shots + 1;
+        this.shotCount = this.shotCount + 1;
+        bool crit = this.Reso(0) && this.shotCount % 5 == 0;
+        int volleys = this.lv[15] > 0 ? 2 : 1;
+        for (int v = 0; v < volleys; v = v + 1) {
+            double off = v == 0 ? 0 : 0.07;
+            if (w.kind == 4) { this.Arc(crit, v == 1); continue; }
+            int n = w.count + this.lv[2] * (w.kind == 1 ? 2 : 1);
+            for (int i = 0; i < n; i = i + 1) {
+                double a;
+                if (w.kind == 1) { a = this.aim + off + (this.rng.Unit() - 0.5) * (w.spread + 0.05 * this.lv[2]); }
+                else { a = this.aim + off + (i - (n - 1) / 2.0) * (w.kind == 3 ? 0.35 : 0.13) + (this.rng.Unit() - 0.5) * w.spread; }
+                Bullet b = new Bullet();
+                b.x = this.px + Math.Cos(a) * 18; b.y = this.py + Math.Sin(a) * 18;
+                double sp = w.speed * (w.kind == 1 ? 0.85 + this.rng.Unit() * 0.3 : 1);
+                b.vx = Math.Cos(a) * sp; b.vy = Math.Sin(a) * sp;
+                b.r = w.kind == 2 ? 6 : 4; b.dmg = w.dmg * this.DmgMul() * (crit ? 3 : 1);
+                b.pierce = w.pierce + this.lv[3]; b.life = w.life; b.crit = crit;
+                b.style = w.kind; b.homing = w.kind == 3;
+                b.hitList = new List<Enemy>();
+                this.bullets.Add(b);
+            }
+        }
+        this.muzzle = 0.05;
+        if (w.kind == 1 || w.kind == 2) { this.fx.Shake(2.5); }
+        ArAudio.Shoot();
+    }
+
+    void Arc(bool crit, bool second) {
+        WeaponDef w = ArData.weapons[4];
+        Enemy first = null; double best = 1e9;
+        for (int i = 0; i < this.enemies.Count; i = i + 1) {
+            Enemy e = this.enemies[i];
+            if (e.dead || e.alpha < 0.5) { continue; }
+            double d = this.Dist(e.x, e.y, this.px, this.py);
+            if (d > 360 + e.r) { continue; }
+            double da = Math.Abs(this.AngDiff(Math.Atan2(e.y - this.py, e.x - this.px), this.aim));
+            double score = d + da * 260;
+            if (second) { score = score + this.rng.Unit() * 200; }
+            if (da < 1.0 && score < best) { best = score; first = e; }
+        }
+        double ex = this.px + Math.Cos(this.aim) * 300; double ey = this.py + Math.Sin(this.aim) * 300;
+        if (first == null) { this.AddBolt(this.px, this.py, ex, ey); return; }
+        int chains = w.pierce + this.lv[2] + this.lv[3];
+        double dmg = w.dmg * this.DmgMul() * (crit ? 3 : 1);
+        List<Enemy> hit = new List<Enemy>();
+        Enemy cur = first; double lx = this.px; double ly = this.py;
+        while (cur != null) {
+            this.AddBolt(lx, ly, cur.x, cur.y);
+            hit.Add(cur);
+            this.hits = this.hits + 1;
+            this.Damage(cur, dmg, (cur.x - lx) / (this.Dist(cur.x, cur.y, lx, ly) + 0.01), (cur.y - ly) / (this.Dist(cur.x, cur.y, lx, ly) + 0.01), crit, 0);
+            lx = cur.x; ly = cur.y;
+            if (hit.Count > chains) { break; }
+            Enemy nx = null; double nd = 180;
+            for (int i = 0; i < this.enemies.Count; i = i + 1) {
+                Enemy e = this.enemies[i];
+                if (e.dead || hit.Contains(e)) { continue; }
+                double d = this.Dist(e.x, e.y, lx, ly);
+                if (d < nd) { nd = d; nx = e; }
+            }
+            cur = nx;
+            dmg = dmg * 0.85;
+        }
+    }
+    void AddBolt(double x0, double y0, double x1, double y1) {
+        Bolt b = new Bolt(); b.x0 = x0; b.y0 = y0; b.x1 = x1; b.y1 = y1; b.life = 0.12;
+        this.bolts.Add(b);
+    }
+
+    // ---------------- 技能 ----------------
+    void UseSkill() {
+        this.skill = this.Reso(3) ? 25 : 0;
+        this.skillsUsed = this.skillsUsed + 1;
+        if (this.ch == 0) {
+            this.vortexT = 1.5;
+            this.vortexX = Math.Max(AX + 40, Math.Min(AX + AW - 40, this.inAimX));
+            this.vortexY = Math.Max(AY + 40, Math.Min(AY + AH - 40, this.inAimY));
+            ArAudio.RiftOpen();
+            this.fx.Shake(4);
+        } else if (this.ch == 1) {
+            double dx = Math.Cos(this.aim); double dy = Math.Sin(this.aim);
+            double x0 = this.px; double y0 = this.py;
+            double dist = 0;
+            while (dist < 360) {
+                double nx = this.px + dx * 10; double ny = this.py + dy * 10;
+                if (this.Solid(nx, ny, 14) || nx < AX + 14 || nx > AX + AW - 14 || ny < AY + 14 || ny > AY + AH - 14) { break; }
+                this.px = nx; this.py = ny; dist = dist + 10;
+            }
+            this.shadeX0 = x0; this.shadeY0 = y0; this.shadeFx = 0.5;
+            double dmg = (80 + 10 * this.wave) * this.DmgMul();
+            for (int i = 0; i < this.enemies.Count; i = i + 1) {
+                Enemy e = this.enemies[i];
+                if (this.SegDist(e.x, e.y, x0, y0, this.px, this.py) < e.r + 40) { this.Damage(e, dmg, dx, dy, true, 0); e.stun = Math.Max(e.stun, 0.6); }
+            }
+            this.iframes = Math.Max(this.iframes, 0.5);
+            this.slowT = 1.0;
+            this.pvx = 0; this.pvy = 0;
+            this.fx.Burst(this.px, this.py, 30, 0xFFB57BFF, 380, 4);
+            this.fx.Shake(8);
+            ArAudio.Perfect();
+            if (this.lv[11] > 0) { this.Aftershock(this.px, this.py); }
+        } else if (this.ch == 2) {
+            this.domeT = 4.2;
+            ArAudio.RiftOpen();
+        } else {
+            this.droneT = 8.0;
+            ArAudio.Upgrade();
+        }
+    }
+
+    void Aftershock(double x, double y) { this.Shockwave(x, y, 140 + 20 * this.lv[11], (30 + 15 * this.lv[11]) * this.DmgMul()); this.fx.Shake(8); }
+
+    void UpdateSkills(double dt) {
+        if (this.shadeFx > 0) { this.shadeFx = this.shadeFx - dt; }
+        // 漩涡
+        if (this.vortexT > 0) {
+            this.vortexT = this.vortexT - dt;
+            for (int i = 0; i < this.enemies.Count; i = i + 1) {
+                Enemy e = this.enemies[i];
+                if (ArData.IsBoss(e.kind)) { continue; }
+                double dx = this.vortexX - e.x; double dy = this.vortexY - e.y;
+                double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+                if (d < 300) {
+                    double f = 520 * (1 - d / 340);
+                    e.vx = e.vx + (dx / d * f + -dy / d * f * 0.6) * dt * 4;
+                    e.vy = e.vy + (dy / d * f + dx / d * f * 0.6) * dt * 4;
+                    e.stun = Math.Max(e.stun, 0.1);
+                }
+            }
+            for (int i = 0; i < this.bullets.Count; i = i + 1) {
+                Bullet b = this.bullets[i];
+                if (b.enemy && this.Dist(b.x, b.y, this.vortexX, this.vortexY) < 300) { b.dead = true; this.fx.Burst(b.x, b.y, 3, 0xFFB57BFF, 80, 2); }
+            }
+            if (this.vortexT <= 0) {
+                ArAudio.RiftBoom();
+                this.fx.Shake(18); this.fx.Flash(0xFFB57BFF, 0.7);
+                this.fx.Burst(this.vortexX, this.vortexY, 70, 0xFFB57BFF, 520, 6);
+                this.hitstop = Math.Max(this.hitstop, 0.1);
+                for (int i = 0; i < this.enemies.Count; i = i + 1) {
+                    Enemy e = this.enemies[i];
+                    double dx = e.x - this.vortexX; double dy = e.y - this.vortexY;
+                    double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+                    if (d < 220 + e.r) { this.Damage(e, (ArData.IsBoss(e.kind) ? 160 : 90 + 10 * this.wave) * this.DmgMul(), dx / d, dy / d, true, 0); }
+                }
+                this.AddShock(this.vortexX, this.vortexY, 0, 220, 0, false);
+                if (this.lv[11] > 0) { this.Aftershock(this.vortexX, this.vortexY); }
+            }
+        }
+        // 穹顶
+        if (this.domeT > 0) {
+            this.domeT = this.domeT - dt;
+            double R = 110;
+            for (int i = 0; i < this.bullets.Count; i = i + 1) {
+                Bullet b = this.bullets[i];
+                if (!b.enemy) { continue; }
+                double d = this.Dist(b.x, b.y, this.px, this.py);
+                if (d < R) {
+                    double a = Math.Atan2(b.y - this.py, b.x - this.px);
+                    this.Reflect(b, a, false);
+                }
+            }
+            for (int i = 0; i < this.enemies.Count; i = i + 1) {
+                Enemy e = this.enemies[i];
+                if (ArData.IsBoss(e.kind)) { continue; }
+                double dx = e.x - this.px; double dy = e.y - this.py;
+                double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+                if (d < R + e.r) { e.x = this.px + dx / d * (R + e.r); e.y = this.py + dy / d * (R + e.r); e.vx = dx / d * 300; e.vy = dy / d * 300; e.stun = Math.Max(e.stun, 0.3); }
+            }
+            if (this.domeT <= 0 && this.lv[11] > 0) { this.Aftershock(this.px, this.py); }
+        }
+        // 无人机
+        if (this.droneT > 0) {
+            this.droneT = this.droneT - dt;
+            this.droneCd = this.droneCd - dt;
+            if (this.droneCd <= 0) {
+                this.droneCd = 0.18;
+                for (int k = 0; k < 2; k = k + 1) {
+                    double a = this.time * 3 + k * Math.PI;
+                    double dx = this.px + Math.Cos(a) * 52; double dy = this.py + Math.Sin(a) * 52;
+                    Enemy t = this.Nearest(dx, dy, 520);
+                    if (t == null) { continue; }
+                    double aa = Math.Atan2(t.y - dy, t.x - dx);
+                    Bullet b = new Bullet();
+                    b.x = dx; b.y = dy; b.vx = Math.Cos(aa) * 900; b.vy = Math.Sin(aa) * 900;
+                    b.r = 4; b.dmg = 9 * this.DmgMul(); b.life = 0.9; b.style = 4; b.hitList = new List<Enemy>();
+                    this.bullets.Add(b);
+                }
+            }
+            if (this.droneT <= 0 && this.lv[11] > 0) { this.Aftershock(this.px, this.py); }
+        }
+        // 灼烧轨迹
+        for (int i = this.fireTrail.Count - 1; i >= 0; i = i - 1) {
+            Trail t = this.fireTrail[i];
+            t.life = t.life - dt;
+            if (t.life <= 0) { this.fireTrail.RemoveAt(i); continue; }
+            for (int k = 0; k < this.enemies.Count; k = k + 1) {
+                Enemy e = this.enemies[k];
+                if (this.Dist(e.x, e.y, t.x, t.y) < e.r + 16) { e.hp = e.hp - 30 * dt; if (e.hp <= 0) { this.Kill(e, 0); } }
+            }
+        }
+    }
+
+    public Enemy Nearest(double x, double y, double range) {
+        Enemy best = null; double bd = range;
+        for (int i = 0; i < this.enemies.Count; i = i + 1) {
+            Enemy e = this.enemies[i];
+            if (e.dead || e.alpha < 0.5) { continue; }
+            double d = this.Dist(e.x, e.y, x, y);
+            if (d < bd) { bd = d; best = e; }
+        }
+        return best;
+    }
+
+    // ---------------- 碰撞 ----------------
+    public double Dist(double ax, double ay, double bx, double by) { return Math.Sqrt((ax - bx) * (ax - bx) + (ay - by) * (ay - by)); }
+    public double AngDiff(double a, double b) {
+        double d = a - b;
+        while (d > Math.PI) { d = d - Math.PI * 2; }
+        while (d < -Math.PI) { d = d + Math.PI * 2; }
+        return d;
+    }
+    double SegDist(double x, double y, double x0, double y0, double x1, double y1) {
+        double dx = x1 - x0; double dy = y1 - y0;
+        double l2 = dx * dx + dy * dy;
+        double t = l2 > 0 ? ((x - x0) * dx + (y - y0) * dy) / l2 : 0;
+        t = Math.Max(0, Math.Min(1, t));
+        return this.Dist(x, y, x0 + dx * t, y0 + dy * t);
+    }
+    public bool Solid(double x, double y, double r) {
+        for (int i = 0; i < this.pillars.Count; i = i + 1) { Pillar p = this.pillars[i]; if (this.Dist(x, y, p.x, p.y) < p.r + r) { return true; } }
+        for (int i = 0; i < this.walls.Count; i = i + 1) {
+            Wall w = this.walls[i];
+            if (x > w.x - r && x < w.x + w.w + r && y > w.y - r && y < w.y + w.h + r) { return true; }
+        }
+        return false;
+    }
+    // 圆形实体推出障碍物：返回是否发生碰撞
+    double rx; double ry;
+    bool Resolve(double x0, double y0, double r) {
+        double x = x0; double y = y0;
+        bool hit = false;
+        if (x < AX + r) { x = AX + r; hit = true; }
+        if (x > AX + AW - r) { x = AX + AW - r; hit = true; }
+        if (y < AY + r) { y = AY + r; hit = true; }
+        if (y > AY + AH - r) { y = AY + AH - r; hit = true; }
+        for (int i = 0; i < this.pillars.Count; i = i + 1) {
+            Pillar p = this.pillars[i];
+            double dx = x - p.x; double dy = y - p.y;
+            double d = Math.Sqrt(dx * dx + dy * dy);
+            double m = p.r + r;
+            if (d < m && d > 0.001) { x = p.x + dx / d * m; y = p.y + dy / d * m; hit = true; }
+        }
+        for (int i = 0; i < this.walls.Count; i = i + 1) {
+            Wall w = this.walls[i];
+            double cx = Math.Max(w.x, Math.Min(w.x + w.w, x));
+            double cy = Math.Max(w.y, Math.Min(w.y + w.h, y));
+            double dx = x - cx; double dy = y - cy;
+            double d = Math.Sqrt(dx * dx + dy * dy);
+            if (d < r) {
+                if (d > 0.001) { x = cx + dx / d * r; y = cy + dy / d * r; }
+                else {
+                    // 圆心落进墙内：沿最短方向推出
+                    double l = x - w.x; double rr = w.x + w.w - x; double t = y - w.y; double b = w.y + w.h - y;
+                    double mn = Math.Min(Math.Min(l, rr), Math.Min(t, b));
+                    if (mn == l) { x = w.x - r; } else if (mn == rr) { x = w.x + w.w + r; } else if (mn == t) { y = w.y - r; } else { y = w.y + w.h + r; }
+                }
+                hit = true;
+            }
+        }
+        this.rx = x; this.ry = y;
+        return hit;
+    }
+    void CollidePlayer(double r) {
+        this.Resolve(this.px, this.py, r);
+        double x = this.rx; double y = this.ry;
+        if (x != this.px) { this.pvx = this.pvx * 0.3; }
+        if (y != this.py) { this.pvy = this.pvy * 0.3; }
+        this.px = x; this.py = y;
+    }
+    void PushOut(Enemy e) {
+        bool hit = this.Resolve(e.x, e.y, e.r);
+        e.x = this.rx; e.y = this.ry;
+        if (hit && e.kind == 2 && e.state == 2) { e.state = 0; e.t = 1.2; e.stun = 0.7; this.fx.Shake(5); }
+        if (hit && e.kind == 6 && e.state == 4) { e.state = 0; e.t = 1.5; e.stun = 0.8; this.fx.Shake(9); }
+    }
+
+    void UpdatePortals(double dt) {
+        int i = 0;
+        while (i < this.portals.Count) {
+            Portal p = this.portals[i];
+            p.t = p.t - dt;
+            if (p.t <= 0) {
+                this.Spawn(p.kind, p.x, p.y);
+                bool bb = ArData.IsBoss(p.kind);
+                this.fx.Burst(p.x, p.y, bb ? 50 : 14, ArData.EnemyColor(p.kind), bb ? 380 : 200, 4);
+                if (bb) { this.fx.Shake(14); }
+                this.portals.RemoveAt(i);
+                continue;
+            }
+            i = i + 1;
+        }
+    }
+
+    // ---------------- 敌人 ----------------
+    void UpdateEnemies(double dt) {
+        for (int i = 0; i < this.enemies.Count; i = i + 1) {
+            Enemy e = this.enemies[i];
+            if (e.dead) { continue; }
+            if (e.flash > 0) { e.flash = e.flash - dt; }
+            e.spin = e.spin + dt;
+            double dx = this.px - e.x; double dy = this.py - e.y;
+            double d = Math.Sqrt(dx * dx + dy * dy) + 0.0001;
+            double ux = dx / d; double uy = dy / d;
+            double wantX = 0; double wantY = 0;
+            if (e.dummy) {
+                wantX = 0; wantY = 0;
+                if (e.kind == 1) {
+                    e.ang = Math.Atan2(dy, dx);
+                    e.t = e.t - dt;
+                    if (e.state == 0 && e.t <= 0) { e.state = 1; e.t = 0.9; }
+                    else if (e.state == 1 && e.t <= 0) { this.EnemyShoot(e.x, e.y, e.ang, 170, 0, 9, 0); e.state = 0; e.t = 2.4; }
+                }
+            } else if (e.stun > 0) {
+                e.stun = e.stun - dt;
+            } else if (e.kind == 0 || e.kind == 4 || e.kind == 3) {
+                wantX = ux * e.speed; wantY = uy * e.speed;
+                if (e.kind == 0) {
+                    double side = Math.Sin(e.spin * 2 + e.x * 0.01) * 0.45;
+                    wantX = wantX + -uy * e.speed * side; wantY = wantY + ux * e.speed * side;
+                }
+                e.ang = Math.Atan2(wantY, wantX);
+            } else if (e.kind == 1) {
+                double keep = d > 340 ? 1 : (d < 260 ? -1 : 0);
+                double strafe = Math.Sin(e.spin * 0.9 + e.y * 0.02) > 0 ? 1 : -1;
+                wantX = ux * keep * e.speed + -uy * strafe * e.speed * 0.6;
+                wantY = uy * keep * e.speed + ux * strafe * e.speed * 0.6;
+                e.ang = Math.Atan2(dy, dx);
+                e.t = e.t - dt;
+                if (e.state == 0 && e.t <= 0) { e.state = 1; e.t = 0.6; }
+                else if (e.state == 1) {
+                    wantX = wantX * 0.2; wantY = wantY * 0.2;
+                    if (e.t <= 0) {
+                        this.EnemyShoot(e.x, e.y, e.ang, 240, e.dmg, 8, 0);
+                        if (this.wave >= 9) { this.EnemyShoot(e.x, e.y, e.ang + 0.25, 240, e.dmg, 8, 0); this.EnemyShoot(e.x, e.y, e.ang - 0.25, 240, e.dmg, 8, 0); }
+                        e.state = 0; e.t = 1.7 + this.rng.Unit() * 0.8;
+                    }
+                }
+            } else if (e.kind == 2) {
+                e.t = e.t - dt;
+                if (e.state == 0) {
+                    wantX = ux * e.speed; wantY = uy * e.speed;
+                    e.ang = Math.Atan2(dy, dx);
+                    if (d < 320 && e.t <= 0) { e.state = 1; e.t = 0.75; e.tx = ux; e.ty = uy; }
+                } else if (e.state == 1) {
+                    this.Steer(e, ux, uy, dt * 3);
+                    if (e.t <= 0) { e.state = 2; e.t = 0.55; }
+                } else {
+                    wantX = e.tx * 560; wantY = e.ty * 560;
+                    e.vx = wantX; e.vy = wantY;
+                    if (e.t <= 0) { e.state = 0; e.t = 1.6; }
+                }
+            } else if (e.kind == 9) {
+                // 爆裂体：贴近后点燃引信，0.7 秒后爆炸（也会炸到其他敌人）
+                if (e.state == 0) {
+                    wantX = ux * e.speed; wantY = uy * e.speed;
+                    e.ang = Math.Atan2(dy, dx);
+                    if (d < 75) { e.state = 1; e.t = 0.7; }
+                } else {
+                    e.t = e.t - dt;
+                    if (e.t <= 0) { this.Explode(e); continue; }
+                }
+            } else if (e.kind == 10) {
+                // 盾卫：正面护盾挡子弹，缓慢转向玩家
+                wantX = ux * e.speed; wantY = uy * e.speed;
+                double ta = Math.Atan2(dy, dx);
+                e.ang = e.ang + this.AngDiff(ta, e.ang) * Math.Min(1, dt * 2.2);
+            } else {
+                this.BossThink(e, dt, ux, uy, d);
+                wantX = e.vx; wantY = e.vy;
+            }
+            double k = (e.kind == 2 && e.state == 2) || (e.kind == 6 && e.state == 4) ? 1 : Math.Min(1, dt * 6);
+            if (e.stun > 0) { k = Math.Min(1, dt * 3); wantX = 0; wantY = 0; }
+            double slowF = this.InZone(e.x, e.y, 0) ? 0.8 : 1;
+            e.vx = e.vx + (wantX * slowF - e.vx) * k; e.vy = e.vy + (wantY * slowF - e.vy) * k;
+            e.x = e.x + e.vx * dt; e.y = e.y + e.vy * dt;
+            for (int j = i + 1; j < this.enemies.Count; j = j + 1) {
+                Enemy o = this.enemies[j];
+                double ox = o.x - e.x; double oy = o.y - e.y;
+                double od = Math.Sqrt(ox * ox + oy * oy) + 0.0001;
+                double m = o.r + e.r;
+                if (od < m) {
+                    double push = (m - od) * 0.5;
+                    double we = ArData.IsBoss(e.kind) ? 0.1 : 1; double wo = ArData.IsBoss(o.kind) ? 0.1 : 1;
+                    e.x = e.x - ox / od * push * we; e.y = e.y - oy / od * push * we;
+                    o.x = o.x + ox / od * push * wo; o.y = o.y + oy / od * push * wo;
+                }
+            }
+            this.PushOut(e);
+            if (e.dummy || e.alpha < 0.5) { continue; }
+            double cd = this.Dist(this.px, this.py, e.x, e.y);
+            if (cd < e.r + 14) {
+                if (this.parryT > 0 && !ArData.IsBoss(e.kind)) {
+                    this.PerfectParry(e.x, e.y);
+                    double kb = this.ch == 2 ? 860 : 620;
+                    e.vx = -ux * kb; e.vy = -uy * kb;
+                    e.stun = this.ch == 2 ? 1.2 : 0.8;
+                    if (e.kind == 2) { e.state = 0; e.t = 1.6; }
+                    this.Damage(e, 15 * (1 + 0.8 * this.lv[5]) * this.DmgMul(), -ux, -uy, true, 0);
+                } else if (this.iframes <= 0 && e.stun <= 0) {
+                    this.HurtPlayer(e.dmg, e.x, e.y, e.kind, ArData.IsBoss(e.kind) ? 4 : 0);
+                    if (!ArData.IsBoss(e.kind)) { e.vx = -ux * 300; e.vy = -uy * 300; e.stun = 0.25; }
+                }
+            }
+        }
+    }
+
+    void Steer(Enemy e, double ux, double uy, double rate) {
+        e.tx = e.tx + (ux - e.tx) * Math.Min(1, rate); e.ty = e.ty + (uy - e.ty) * Math.Min(1, rate);
+        double l = Math.Sqrt(e.tx * e.tx + e.ty * e.ty) + 0.0001;
+        e.tx = e.tx / l; e.ty = e.ty / l;
+        e.ang = Math.Atan2(e.ty, e.tx);
+    }
+
+    void Explode(Enemy e) {
+        if (e.dead) { return; }
+        e.dead = true;
+        double R = 92;
+        this.fx.Burst(e.x, e.y, 40, 0xFFFF7A2E, 420, 5);
+        this.fx.Shake(9);
+        this.AddShock(e.x, e.y, 10, R, 0, false);
+        ArAudio.RiftBoom();
+        if (this.Dist(e.x, e.y, this.px, this.py) < R + 12 && this.iframes <= 0) {
+            if (this.parryT > 0) { this.PerfectParry(this.px, this.py); }
+            else { this.HurtPlayer(e.dmg, e.x, e.y, 9, 2); }
+        }
+        for (int i = 0; i < this.enemies.Count; i = i + 1) {
+            Enemy o = this.enemies[i];
+            if (o == e || o.dead) { continue; }
+            double d = this.Dist(o.x, o.y, e.x, e.y);
+            if (d < R + o.r) {
+                o.byBomb = true;
+                this.Damage(o, 60 + 4 * this.wave, (o.x - e.x) / (d + 0.01), (o.y - e.y) / (d + 0.01), true, 0);
+                o.byBomb = false;
+            }
+        }
+    }
+
+    // ---------------- 首领 ----------------
+    void BossThink(Enemy e, double dt, double ux, double uy, double d) {
+        bool rage = e.hp < e.maxHp * 0.5;
+        e.t = e.t - dt;
+        if (e.kind == 5) { this.BossRift(e, dt, ux, uy, d, rage); }
+        else if (e.kind == 6) { this.BossFrost(e, dt, ux, uy, d, rage); }
+        else if (e.kind == 7) { this.BossBlight(e, dt, ux, uy, d, rage); }
+        else { this.BossStorm(e, dt, ux, uy, d, rage); }
+    }
+
+    void BossRift(Enemy e, double dt, double ux, double uy, double d, bool rage) {
+        e.ang = e.ang + dt * 0.6;
+        double orbit = Math.Sin(e.spin * 0.4);
+        e.vx = (ux * (d > 260 ? 1 : -0.4) + -uy * orbit) * e.speed;
+        e.vy = (uy * (d > 260 ? 1 : -0.4) + ux * orbit) * e.speed;
+        if (e.state == 0 && e.t <= 0) { e.pattern = (e.pattern + 1) % 3; e.state = 1; e.t = 0.7; }
+        else if (e.state == 1) {
+            e.vx = e.vx * 0.2; e.vy = e.vy * 0.2;
+            if (e.t <= 0) {
+                if (e.pattern == 0) {
+                    int n = rage ? 22 : 16;
+                    for (int i = 0; i < n; i = i + 1) { this.EnemyShoot(e.x, e.y, e.spin + i * Math.PI * 2 / n, 200, e.dmg * 0.6, 8, 0); }
+                    e.state = 0; e.t = rage ? 1.6 : 2.2;
+                } else if (e.pattern == 1) {
+                    e.state = 2; e.t = 1.6; e.t2 = 0;
+                } else {
+                    for (int i = 0; i < (rage ? 3 : 2); i = i + 1) { double a = e.spin + i * 2.1; this.OpenPortal(e.x + Math.Cos(a) * 90, e.y + Math.Sin(a) * 90, 0); }
+                    this.EnemyShoot(e.x, e.y, Math.Atan2(uy, ux), 260, e.dmg * 0.8, 12, 0);
+                    e.state = 0; e.t = 2.0;
+                }
+                ArAudio.EnemyShot();
+            }
+        } else if (e.state == 2) {
+            e.vx = 0; e.vy = 0;
+            e.t2 = e.t2 - dt;
+            if (e.t2 <= 0) {
+                e.t2 = rage ? 0.07 : 0.1;
+                double a = e.t * 7;
+                this.EnemyShoot(e.x, e.y, a, 230, e.dmg * 0.5, 7, 0);
+                this.EnemyShoot(e.x, e.y, a + Math.PI, 230, e.dmg * 0.5, 7, 0);
+            }
+            if (e.t <= 0) { e.state = 0; e.t = 1.8; }
+        }
+    }
+
+    // 霜棱巨像：扇形冰锥、震地冲击环（要冲刺穿过）、冲撞
+    void BossFrost(Enemy e, double dt, double ux, double uy, double d, bool rage) {
+        if (e.state == 0) {
+            e.vx = ux * e.speed; e.vy = uy * e.speed;
+            e.ang = Math.Atan2(uy, ux);
+            if (e.t <= 0) { e.pattern = (e.pattern + 1) % 3; e.state = 1; e.t = e.pattern == 1 ? 0.9 : 0.6; e.tx = ux; e.ty = uy; }
+        } else if (e.state == 1) {
+            e.vx = 0; e.vy = 0;
+            if (e.pattern == 2) { this.Steer(e, ux, uy, dt * 2.5); }
+            if (e.t <= 0) {
+                if (e.pattern == 0) {
+                    int n = rage ? 9 : 7;
+                    for (int w = 0; w < 2; w = w + 1) {
+                        for (int i = 0; i < n; i = i + 1) {
+                            double a = Math.Atan2(uy, ux) + (i - (n - 1) / 2.0) * 0.16;
+                            this.EnemyShoot(e.x, e.y, a, 300 - w * 70, e.dmg * 0.55, 7, 5);
+                        }
+                    }
+                    e.state = 0; e.t = rage ? 1.5 : 2.0;
+                } else if (e.pattern == 1) {
+                    this.AddShock(e.x, e.y, 260, 520, e.dmg * 0.9, true);
+                    if (rage) { Shock s2 = this.AddShock(e.x, e.y, 200, 520, e.dmg * 0.9, true); s2.r = -80; }
+                    this.fx.Shake(14);
+                    Zone z = new Zone(); z.x = e.x; z.y = e.y; z.r = 120; z.kind = 0; z.life = 8; this.zones.Add(z);
+                    ArAudio.RiftBoom();
+                    e.state = 0; e.t = 2.0;
+                } else {
+                    e.state = 4; e.t = 0.7;
+                }
+            }
+        } else if (e.state == 4) {
+            e.vx = e.tx * 520; e.vy = e.ty * 520;
+            if (e.t <= 0) { e.state = 0; e.t = 1.4; }
+        }
+    }
+
+    // 腐蚀母巢：毒液投掷（预警圈）、孵化裂殖、环形毒弹
+    void BossBlight(Enemy e, double dt, double ux, double uy, double d, bool rage) {
+        e.ang = e.ang + dt * 0.3;
+        e.vx = (-uy * Math.Sin(e.spin * 0.5) + ux * (d > 320 ? 0.6 : -0.3)) * e.speed;
+        e.vy = (ux * Math.Sin(e.spin * 0.5) + uy * (d > 320 ? 0.6 : -0.3)) * e.speed;
+        if (e.state == 0 && e.t <= 0) { e.pattern = (e.pattern + 1) % 3; e.state = 1; e.t = 0.6; }
+        else if (e.state == 1) {
+            e.vx = e.vx * 0.2; e.vy = e.vy * 0.2;
+            if (e.t <= 0) {
+                if (e.pattern == 0) {
+                    int n = rage ? 5 : 3;
+                    for (int i = 0; i < n; i = i + 1) {
+                        Zone z = new Zone();
+                        double a = this.rng.Unit() * Math.PI * 2; double rr = i == 0 ? 0 : 60 + this.rng.Unit() * 140;
+                        z.x = Math.Max(AX + 60, Math.Min(AX + AW - 60, this.px + Math.Cos(a) * rr));
+                        z.y = Math.Max(AY + 60, Math.Min(AY + AH - 60, this.py + Math.Sin(a) * rr));
+                        z.r = 62; z.kind = 2; z.warn = 1.0; z.life = 6;
+                        this.zones.Add(z);
+                    }
+                    e.state = 0; e.t = 2.2;
+                } else if (e.pattern == 1) {
+                    for (int i = 0; i < (rage ? 4 : 3); i = i + 1) { double a = i * 2.1 + e.spin; this.OpenPortal(e.x + Math.Cos(a) * 80, e.y + Math.Sin(a) * 80, i % 2 == 0 ? 3 : 9); }
+                    e.state = 0; e.t = 2.4;
+                } else {
+                    int n = rage ? 20 : 14;
+                    for (int i = 0; i < n; i = i + 1) { this.EnemyShoot(e.x, e.y, e.ang + i * Math.PI * 2 / n, 170, e.dmg * 0.55, 9, 6); }
+                    e.state = 0; e.t = 1.8;
+                }
+                ArAudio.EnemyShot();
+            }
+        }
+    }
+
+    // 风暴之眼：瞬移、旋转雷束、追踪球
+    void BossStorm(Enemy e, double dt, double ux, double uy, double d, bool rage) {
+        e.ang = e.ang + dt * 1.2;
+        if (e.state == 0) {
+            e.vx = -uy * e.speed * 0.8; e.vy = ux * e.speed * 0.8;
+            if (e.t <= 0) { e.pattern = (e.pattern + 1) % 3; e.state = 1; e.t = 0.5; }
+        } else if (e.state == 1) {
+            e.vx = 0; e.vy = 0;
+            if (e.t <= 0) {
+                if (e.pattern == 0) {
+                    int n = rage ? 4 : 3;
+                    for (int i = 0; i < n; i = i + 1) { this.AddBeam(e.x, e.y, e.ang + i * Math.PI * 2 / n, 900, (rage ? 0.75 : 0.55) * (this.rng.Unit() < 0.5 ? 1 : -1), 1.0, 3.0, e.dmg * 0.6); }
+                    e.state = 3; e.t = 4.0;
+                } else if (e.pattern == 1) {
+                    for (int i = 0; i < (rage ? 7 : 5); i = i + 1) {
+                        Bullet b = this.EnemyShoot(e.x, e.y, e.ang + i * 1.25, 150, e.dmg * 0.6, 10, 0);
+                        b.homing = true; b.life = 4;
+                    }
+                    e.state = 0; e.t = 1.8;
+                } else {
+                    // 瞬移：淡出 → 目的地预警 → 出现
+                    e.state = 2; e.t = 0.7;
+                    for (int tries = 0; tries < 10; tries = tries + 1) {
+                        e.tx = AX + 120 + this.rng.Unit() * (AW - 240); e.ty = AY + 110 + this.rng.Unit() * (AH - 220);
+                        if (this.Dist(e.tx, e.ty, this.px, this.py) > 260 && !this.Solid(e.tx, e.ty, e.r)) { break; }
+                    }
+                }
+            }
+        } else if (e.state == 2) {
+            e.vx = 0; e.vy = 0;
+            e.alpha = Math.Max(0, e.t / 0.7);
+            if (e.t <= 0) {
+                e.x = e.tx; e.y = e.ty; e.alpha = 1;
+                this.fx.Burst(e.x, e.y, 30, 0xFFFFB84D, 300, 4);
+                for (int i = 0; i < 10; i = i + 1) { this.EnemyShoot(e.x, e.y, i * Math.PI / 5, 210, e.dmg * 0.5, 7, 0); }
+                e.state = 0; e.t = 1.4;
+            }
+        } else if (e.state == 3) {
+            e.vx = 0; e.vy = 0;
+            for (int i = 0; i < this.beams.Count; i = i + 1) { this.beams[i].x = e.x; this.beams[i].y = e.y; }
+            if (e.t <= 0) { e.state = 0; e.t = 1.2; }
+        }
+    }
+
+    void AddBeam(double x, double y, double ang, double len, double rot, double warn, double life, double dmg) {
+        Beam b = new Beam(); b.x = x; b.y = y; b.ang = ang; b.len = len; b.rot = rot; b.warn = warn; b.life = life; b.dmg = dmg;
+        this.beams.Add(b);
+    }
+    Shock AddShock(double x, double y, double speed, double max, double dmg, bool enemyOwned) {
+        Shock s = new Shock(); s.x = x; s.y = y; s.r = 20; s.speed = speed; s.max = max; s.dmg = dmg; s.enemyOwned = enemyOwned;
+        if (speed <= 0) { s.r = max; s.speed = 0; s.dmg = 0; s.hit = true; s.max = max; s.speed = -1; }
+        this.shocks.Add(s);
+        return s;
+    }
+
+    public Bullet EnemyShoot(double x, double y, double a, double sp, double dmg, double r, int style) {
+        Bullet b = new Bullet();
+        b.x = x + Math.Cos(a) * 18; b.y = y + Math.Sin(a) * 18;
+        b.vx = Math.Cos(a) * sp; b.vy = Math.Sin(a) * sp;
+        b.r = r; b.dmg = dmg; b.enemy = true; b.life = 6; b.style = style;
+        b.hitList = new List<Enemy>();
+        this.bullets.Add(b);
+        if (this.boss == null) { ArAudio.EnemyShot(); }
+        return b;
+    }
+
+    void PerfectParry(double x, double y) {
+        this.perfects = this.perfects + 1;
+        this.parryFlash = 0.35;
+        this.hitstop = Math.Max(this.hitstop, 0.07);
+        this.stamina = Math.Min(100, this.stamina + 30);
+        this.parryCd = 0.12;
+        this.iframes = Math.Max(this.iframes, 0.15);
+        this.AddSkill(5, true);
+        if (this.lv[6] > 0) { this.hp = Math.Min(this.maxHp, this.hp + 4 * this.lv[6]); }
+        if (this.lv[16] > 0) { this.slowT = Math.Max(this.slowT, 0.8); }
+        if (this.Reso(1)) { this.Shockwave(this.px, this.py, 110, 20 * this.DmgMul()); }
+        this.fx.Burst(x, y, 16, 0xFFFFE27A, 300, 4);
+        this.fx.Shake(6);
+        ArAudio.Perfect();
+    }
+
+    void Reflect(Bullet b, double a, bool perfect) {
+        b.enemy = false; b.reflected = true;
+        double sp = Math.Sqrt(b.vx * b.vx + b.vy * b.vy) * 2.4 + 300;
+        b.vx = Math.Cos(a) * sp; b.vy = Math.Sin(a) * sp;
+        b.dmg = 28 * (1 + 0.8 * this.lv[5]) * this.DmgMul() * (this.dailyMod == 2 ? 2 : 1);
+        b.pierce = 2 + this.lv[3]; b.life = 2; b.r = 9; b.homing = false;
+        if (this.ch == 3) {
+            for (int k = -1; k <= 1; k = k + 2) {
+                Bullet c = new Bullet();
+                c.x = b.x; c.y = b.y; c.vx = Math.Cos(a + k * 0.25) * sp; c.vy = Math.Sin(a + k * 0.25) * sp;
+                c.r = 7; c.dmg = b.dmg * 0.6; c.reflected = true; c.pierce = b.pierce; c.life = 2; c.hitList = new List<Enemy>();
+                this.bullets.Add(c);
+            }
+        }
+    }
+
+    public void HurtPlayer(double dmg, double fromX, double fromY, int kind, int how) {
+        if (this.tutorial) { dmg = 0; }
+        if (this.shield > 0) {
+            double s = Math.Min(this.shield, dmg);
+            this.shield = this.shield - s; dmg = dmg - s;
+        }
+        this.hp = this.hp - dmg;
+        this.dmgTaken = this.dmgTaken + dmg;
+        this.waveDmg = this.waveDmg + dmg;
+        this.deathKind = kind; this.deathHow = how;
+        this.iframes = 0.6;
+        this.hurtFlash = 0.35;
+        double dx = this.px - fromX; double dy = this.py - fromY;
+        double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+        this.pvx = dx / d * 380; this.pvy = dy / d * 380;
+        this.fx.Shake(10);
+        this.fx.Burst(this.px, this.py, 14, 0xFFFF5A6E, 260, 4);
+        if (dmg > 0) { this.fx.Text(this.px, this.py - 26, "-" + Convert.ToString((int)Math.Round(dmg)), 0xFFFF6B6B, 22); }
+        this.combo = 0; this.comboT = 0;
+        ArAudio.Hurt();
+    }
+
+    public void AddSkill(double v, bool scaled) {
+        double m = scaled ? 1 + 0.35 * this.lv[10] + (this.ch == 3 ? 0.2 : 0) : 1;
+        this.skill = Math.Min(100, this.skill + v * m);
+    }
+
+    // src: 0 普通 1 反射
+    public void Damage(Enemy e, double dmg, double nx, double ny, bool big, int src) {
+        if (e.dead) { return; }
+        e.hp = e.hp - dmg;
+        e.flash = 0.09;
+        double kb = ArData.IsBoss(e.kind) ? 0 : (e.kind == 2 ? 60 : 160);
+        if (this.weapon == 1 && !big) { kb = kb * 1.8; }
+        if (!e.dummy) { e.vx = e.vx + nx * kb; e.vy = e.vy + ny * kb; }
+        double spread = ArData.IsBoss(e.kind) ? e.r * 2.2 : 16;
+        this.fx.Text(e.x + (this.rng.Unit() - 0.5) * spread, e.y - e.r - 6 + (ArData.IsBoss(e.kind) ? this.rng.Unit() * 30 : 0), Convert.ToString((int)Math.Round(dmg)), big ? 0xFFFFE27A : 0xFFE8F6FF, big ? 22 : 16);
+        ArAudio.Hit();
+        if (e.hp <= 0) { this.Kill(e, src); }
+    }
+
+    void Kill(Enemy e, int src) {
+        if (e.dead) { return; }
+        e.dead = true;
+        this.kills = this.kills + 1;
+        if (src == 1) { this.reflectKills = this.reflectKills + 1; }
+        if (e.byBomb) { this.bomberKills = this.bomberKills + 1; }
+        this.combo = this.combo + 1;
+        this.comboT = 2.2;
+        if (this.combo > this.bestCombo) { this.bestCombo = this.combo; }
+        int pts = 10; double sk = 5;
+        if (e.kind == 1) { pts = 20; sk = 7; } else if (e.kind == 2) { pts = 35; sk = 10; } else if (e.kind == 3) { pts = 20; sk = 6; }
+        else if (e.kind == 4) { pts = 5; sk = 2; } else if (e.kind == 9) { pts = 15; sk = 5; } else if (e.kind == 10) { pts = 30; sk = 8; }
+        else if (ArData.IsBoss(e.kind)) { pts = 500; sk = 60; }
+        int mult = 1 + this.combo / 10;
+        this.score = this.score + pts * mult * (1 + this.wave / 5);
+        this.AddSkill(sk, true);
+        int col = ArData.EnemyColor(e.kind);
+        bool bb = ArData.IsBoss(e.kind);
+        this.fx.Burst(e.x, e.y, bb ? 80 : 18 + (int)e.r, col, bb ? 480 : 300, bb ? 7 : 4);
+        this.fx.Shake(bb ? 20 : (e.kind == 2 ? 7 : 3));
+        if (e.kind == 2 || bb) { this.hitstop = Math.Max(this.hitstop, bb ? 0.25 : 0.05); }
+        if (this.lv[12] > 0) { this.hp = Math.Min(this.maxHp, this.hp + 2 * this.lv[12]); }
+        ArAudio.Kill();
+        if (e.kind == 3) {
+            for (int k = 0; k < 2; k = k + 1) {
+                Enemy m = this.Spawn(4, e.x + (k == 0 ? -10 : 10), e.y);
+                m.vx = (k == 0 ? -1 : 1) * 260; m.stun = 0.25;
+            }
+        }
+        if (e.kind == 9) { e.dead = false; this.Explode(e); }
+        if (bb) {
+            this.boss = null;
+            this.bossKills = this.bossKills + 1;
+            this.bossKilled[e.kind - 5] = 1;
+            for (int k = 0; k < 4; k = k + 1) { this.Drop(e.x + (k - 1.5) * 30, e.y, 0); }
+            this.fx.Flash(0xFFFFFFFF, 0.8);
+            for (int k = 0; k < this.bullets.Count; k = k + 1) { if (this.bullets[k].enemy) { this.bullets[k].dead = true; } }
+            this.beams.Clear();
+            for (int k = 0; k < this.zones.Count; k = k + 1) { if (this.zones[k].kind == 2) { this.zones[k].life = 0; } }
+        } else if (!e.dummy && this.rng.Unit() < (e.kind == 2 || e.kind == 10 ? 0.3 : 0.06)) {
+            this.Drop(e.x, e.y, 0);
+        }
+    }
+
+    void Drop(double x, double y, int kind) {
+        Pickup p = new Pickup(); p.x = x; p.y = y; p.kind = kind; p.life = 12;
+        this.pickups.Add(p);
+    }
+
+    public void Shockwave(double x, double y, double r, double dmg) {
+        this.fx.Burst(x, y, 20, 0xFFB57BFF, 340, 3);
+        for (int i = 0; i < this.enemies.Count; i = i + 1) {
+            Enemy e = this.enemies[i];
+            double d = this.Dist(e.x, e.y, x, y) + 0.001;
+            if (d < r + e.r) { this.Damage(e, dmg, (e.x - x) / d, (e.y - y) / d, false, 0); }
+        }
+        this.AddShock(x, y, 0, r, 0, false);
+    }
+
+    void UpdateBullets(double dt, double edt) {
+        for (int i = 0; i < this.bullets.Count; i = i + 1) {
+            Bullet b = this.bullets[i];
+            if (b.dead) { continue; }
+            double bdt = b.enemy ? edt : dt;
+            b.life = b.life - bdt;
+            if (b.homing) {
+                double tx; double ty; bool ok = false;
+                if (b.enemy) { tx = this.px; ty = this.py; ok = true; }
+                else { Enemy t = this.Nearest(b.x, b.y, 420); tx = t != null ? t.x : 0; ty = t != null ? t.y : 0; ok = t != null; }
+                if (ok) {
+                    double sp = Math.Sqrt(b.vx * b.vx + b.vy * b.vy);
+                    double cur = Math.Atan2(b.vy, b.vx);
+                    double want = Math.Atan2(ty - b.y, tx - b.x);
+                    double turn = (b.enemy ? 1.4 : 6.5) * bdt;
+                    double dd = this.AngDiff(want, cur);
+                    cur = cur + Math.Max(-turn, Math.Min(turn, dd));
+                    b.vx = Math.Cos(cur) * sp; b.vy = Math.Sin(cur) * sp;
+                }
+            }
+            b.x = b.x + b.vx * bdt; b.y = b.y + b.vy * bdt;
+            if (b.life <= 0 || b.x < AX || b.x > AX + AW || b.y < AY || b.y > AY + AH) {
+                b.dead = true;
+                this.fx.Burst(b.x, b.y, 3, b.enemy ? 0xFFFF4D8D : 0xFF9AF4FF, 90, 2);
+                continue;
+            }
+            if (this.Solid(b.x, b.y, b.r * 0.5)) { b.dead = true; this.fx.Burst(b.x, b.y, 5, b.enemy ? 0xFFFF4D8D : 0xFF9AF4FF, 140, 2); continue; }
+            if (b.enemy) {
+                double d = this.Dist(b.x, b.y, this.px, this.py);
+                if (this.parryT > 0 && d < this.ParryRadius() + b.r) {
+                    this.Reflect(b, this.aim, true);
+                    this.PerfectParry(b.x, b.y);
+                    continue;
+                }
+                if (d < b.r + 12 && this.iframes <= 0) {
+                    b.dead = true;
+                    this.HurtPlayer(b.dmg, b.x - b.vx, b.y - b.vy, this.boss != null ? this.boss.kind : 1, 1);
+                }
+            } else {
+                for (int k = 0; k < this.enemies.Count; k = k + 1) {
+                    Enemy e = this.enemies[k];
+                    if (e.dead || e.alpha < 0.5 || b.hitList.Contains(e)) { continue; }
+                    double dx = e.x - b.x; double dy = e.y - b.y;
+                    if (dx * dx + dy * dy < (e.r + b.r) * (e.r + b.r)) {
+                        double sp = Math.Sqrt(b.vx * b.vx + b.vy * b.vy) + 0.001;
+                        // 盾卫：正面 ±65° 挡下普通子弹（反射弹和长矛能破盾）
+                        if (e.kind == 10 && !b.reflected && b.style != 2) {
+                            double hitA = Math.Atan2(b.y - e.y, b.x - e.x);
+                            if (Math.Abs(this.AngDiff(hitA, e.ang)) < 1.13) {
+                                b.dead = true;
+                                this.fx.Burst(b.x, b.y, 4, 0xFFBFD8FF, 160, 2);
+                                break;
+                            }
+                        }
+                        this.hits = this.hits + 1;
+                        b.hitList.Add(e);
+                        this.Damage(e, b.dmg, b.vx / sp, b.vy / sp, b.reflected || b.crit, b.reflected ? 1 : 0);
+                        this.fx.Burst(b.x, b.y, 4, b.reflected ? 0xFFFFE27A : 0xFF9AF4FF, 150, 2);
+                        if (b.reflected && this.lv[17] > 0) {
+                            this.fx.Burst(b.x, b.y, 14, 0xFFFFB84D, 260, 3);
+                            for (int q = 0; q < this.enemies.Count; q = q + 1) {
+                                Enemy o = this.enemies[q];
+                                if (o != e && !o.dead && this.Dist(o.x, o.y, b.x, b.y) < 70 + o.r) { this.Damage(o, b.dmg * 0.5, 0, 0, false, 1); }
+                            }
+                            this.AddShock(b.x, b.y, 0, 70, 0, false);
+                        }
+                        if (b.pierce <= 0) { b.dead = true; break; }
+                        b.pierce = b.pierce - 1;
+                    }
+                }
+            }
+        }
+    }
+
+    void UpdatePickups(double dt) {
+        int i = 0;
+        while (i < this.pickups.Count) {
+            Pickup p = this.pickups[i];
+            p.life = p.life - dt; p.t = p.t + dt;
+            double dx = this.px - p.x; double dy = this.py - p.y;
+            double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+            if (d < 120) { p.x = p.x + dx / d * 400 * dt; p.y = p.y + dy / d * 400 * dt; }
+            if (d < 22) {
+                this.hp = Math.Min(this.maxHp, this.hp + 18);
+                this.fx.Text(this.px, this.py - 30, "+18", 0xFF5BF0A0, 20);
+                ArAudio.Pickup();
+                this.pickups.RemoveAt(i);
+                continue;
+            }
+            if (p.life <= 0) { this.pickups.RemoveAt(i); continue; }
+            i = i + 1;
+        }
+    }
+
+    void UpdateHazards(double dt, double edt) {
+        // 冲击环
+        for (int i = this.shocks.Count - 1; i >= 0; i = i - 1) {
+            Shock s = this.shocks[i];
+            if (s.speed < 0) {
+                s.dmg = s.dmg + dt;   // 纯视觉环：dmg 字段当计时器
+                if (s.dmg > 0.35) { this.shocks.RemoveAt(i); }
+                continue;
+            }
+            s.r = s.r + s.speed * edt;
+            if (s.r > s.max) { this.shocks.RemoveAt(i); continue; }
+            if (s.enemyOwned && !s.hit && s.r > 0) {
+                double d = this.Dist(this.px, this.py, s.x, s.y);
+                if (Math.Abs(d - s.r) < 16 && this.iframes <= 0) { s.hit = true; this.HurtPlayer(s.dmg, s.x, s.y, this.boss != null ? this.boss.kind : 6, 4); }
+            }
+        }
+        // 雷束
+        if (this.map == 3 && !this.tutorial) {
+            this.stormT = this.stormT - dt;
+            if (this.stormT <= 0) {
+                this.stormT = 11;
+                double a = this.rng.Unit() * Math.PI;
+                double rot = (this.rng.Unit() < 0.5 ? 1 : -1) * 0.6;
+                this.AddBeam(AX + AW / 2, AY + AH / 2, a, 700, rot, 1.2, 3.2, 14 * this.DiffDmg());
+                this.AddBeam(AX + AW / 2, AY + AH / 2, a + Math.PI, 700, rot, 1.2, 3.2, 14 * this.DiffDmg());
+            }
+        }
+        for (int i = this.beams.Count - 1; i >= 0; i = i - 1) {
+            Beam b = this.beams[i];
+            if (b.warn > 0) { b.warn = b.warn - edt; continue; }
+            b.life = b.life - edt;
+            b.ang = b.ang + b.rot * edt;
+            if (b.life <= 0) { this.beams.RemoveAt(i); continue; }
+            double ex = b.x + Math.Cos(b.ang) * b.len; double ey = b.y + Math.Sin(b.ang) * b.len;
+            if (this.iframes <= 0 && this.SegDist(this.px, this.py, b.x, b.y, ex, ey) < 16) {
+                this.HurtPlayer(b.dmg, this.px - Math.Sin(b.ang) * 10, this.py + Math.Cos(b.ang) * 10, this.map == 3 && this.boss == null ? -1 : 8, this.boss == null ? 3 : 4);
+            }
+        }
+        // 区域
+        for (int i = this.zones.Count - 1; i >= 0; i = i - 1) {
+            Zone z = this.zones[i];
+            if (z.warn > 0) { z.warn = z.warn - edt; if (z.warn <= 0) { this.fx.Burst(z.x, z.y, 18, 0xFF8CFF4D, 200, 4); } continue; }
+            z.life = z.life - dt;
+            if (z.life <= 0) { this.zones.RemoveAt(i); continue; }
+        }
+        if (this.InZone(this.px, this.py, 1) && !this.tutorial) {
+            double dmg = 9 * dt * this.DiffDmg();
+            if (this.shield > 0) { this.shield = Math.Max(0, this.shield - dmg); }
+            else { this.hp = this.hp - dmg; this.dmgTaken = this.dmgTaken + dmg; this.waveDmg = this.waveDmg + dmg; this.deathKind = -2; this.deathHow = 3; }
+            if (this.rng.Unit() < dt * 8) { this.fx.Burst(this.px, this.py + 8, 2, 0xFF8CFF4D, 60, 2); }
+        }
+    }
+
+    void Cleanup() {
+        int i = 0;
+        while (i < this.enemies.Count) { if (this.enemies[i].dead) { this.enemies.RemoveAt(i); } else { i = i + 1; } }
+        i = 0;
+        while (i < this.bullets.Count) { if (this.bullets[i].dead) { this.bullets.RemoveAt(i); } else { i = i + 1; } }
+    }
+
+    // ---------------- 强化 ----------------
+    void OpenUpgrade() {
+        this.phase = PUpgrade;
+        this.offerT = 0;
+        this.bullets.Clear(); this.beams.Clear(); this.shocks.Clear();
+        this.rerolls = this.rerollBase;
+        this.RollOffer();
+    }
+
+    public void RollOffer() {
+        List<int> used = new List<int>();
+        for (int k = 0; k < 3; k = k + 1) {
+            this.offerWpn[k] = -1;
+            // 第 3 波起有小概率出现换装卡
+            if (k == 2 && this.wave >= 3 && this.rng.Unit() < 0.18 && this.unlockedWeapons != null && this.unlockedWeapons.Count > 1) {
+                List<int> ws = new List<int>();
+                for (int i = 0; i < this.unlockedWeapons.Count; i = i + 1) { if (this.unlockedWeapons[i] != this.weapon) { ws.Add(this.unlockedWeapons[i]); } }
+                if (ws.Count > 0) { this.offer[k] = ArData.UpSwap; this.offerWpn[k] = ws[this.rng.Range(ws.Count)]; continue; }
+            }
+            int pick = this.PickUp(used);
+            this.offer[k] = pick;
+            used.Add(pick);
+        }
+    }
+    public List<int> unlockedWeapons;
+
+    int PickUp(List<int> used) {
+        double epicW = 4 + this.wave * 0.6;
+        double rareW = 24 + this.wave;
+        double total = 0;
+        for (int i = 0; i < ArData.ups.Count; i = i + 1) {
+            UpDef d = ArData.ups[i];
+            if (this.lv[i] >= d.max || used.Contains(i)) { continue; }
+            total = total + (d.rarity == 0 ? 70 : (d.rarity == 1 ? rareW : epicW));
+        }
+        if (total <= 0) { return 13; }
+        double r = this.rng.Unit() * total;
+        for (int i = 0; i < ArData.ups.Count; i = i + 1) {
+            UpDef d = ArData.ups[i];
+            if (this.lv[i] >= d.max || used.Contains(i)) { continue; }
+            r = r - (d.rarity == 0 ? 70 : (d.rarity == 1 ? rareW : epicW));
+            if (r <= 0) { return i; }
+        }
+        return 13;
+    }
+
+    public bool Reroll() {
+        if (this.phase != PUpgrade || this.rerolls <= 0) { return false; }
+        this.rerolls = this.rerolls - 1;
+        this.RollOffer();
+        this.offerT = 0.2;
+        ArAudio.Button();
+        return true;
+    }
+
+    void Apply(int id) {
+        if (this.lv[id] < ArData.ups[id].max) { this.lv[id] = this.lv[id] + 1; }
+        if (id == 13) { this.maxHp = this.maxHp + 25; this.hp = this.maxHp; }
+        if (ArData.ups[id].rarity == 2) { this.epics = this.epics + 1; }
+    }
+
+    public void Choose(int slot) {
+        if (this.phase != PUpgrade) { return; }
+        int before = this.ResoCount();
+        if (this.offer[slot] == ArData.UpSwap) {
+            this.weapon = this.offerWpn[slot];
+        } else {
+            this.Apply(this.offer[slot]);
+        }
+        this.hp = Math.Min(this.maxHp, this.hp + 15);
+        this.stamina = 100;
+        ArAudio.Upgrade();
+        if (this.ResoCount() > before) {
+            this.resoShown = true;
+            this.fx.Text(this.px, this.py - 50, "共鸣激活！", 0xFFFFE27A, 30);
+            this.fx.Flash(0xFFFFE27A, 0.5);
+        }
+        this.phase = PPlay;
+        this.StartWave();
+    }
+
+    public int Remaining() { return this.toSpawn + this.portals.Count + this.enemies.Count; }
+
+    // 本局累计应得裂晶
+    public int Earned(int magnetLv) {
+        double v = this.kills / 4.0 + Math.Max(0, this.wave - 1) * 4 + this.bossKills * 25;
+        if (this.won) { v = v + (this.mode == MDaily ? 60 : 120); }
+        v = v * (1 + 0.15 * magnetLv);
+        if (this.dailyMod == 4) { v = v * 2; }
+        if (this.mode == MTutorial) { v = 0; }
+        return (int)v;
+    }
+
+    // 检查点：在每波开始时写入，用于「继续游戏」
+    public string Snapshot() {
+        string s = Convert.ToString(this.mode) + "," + Convert.ToString(this.ch) + "," + Convert.ToString(this.weapon) + "," + Convert.ToString(this.map) + ","
+            + Convert.ToString(this.wave) + "," + Convert.ToString((int)Math.Ceiling(this.hp)) + "," + Convert.ToString((int)this.maxHp) + ","
+            + Convert.ToString(this.score) + "," + Convert.ToString(this.kills) + "," + Convert.ToString(this.seed) + "," + Convert.ToString(this.dailyMod) + ","
+            + Convert.ToString(this.undyingUsed ? 1 : 0) + "," + Convert.ToString(this.bestCombo) + "," + Convert.ToString(this.perfects) + ","
+            + Convert.ToString((int)this.time) + "," + Convert.ToString(this.banked) + "," + Convert.ToString(this.bossKills) + "," + Convert.ToString(this.difficulty);
+        for (int i = 0; i < this.lv.Length; i = i + 1) { s = s + "," + Convert.ToString(this.lv[i]); }
+        return s;
+    }
+    public bool Restore(string s) {
+        List<string> p = s.Split(',');
+        if (p.Count < 18 + this.lv.Length) { return false; }
+        int[] v = new int[p.Count];
+        for (int i = 0; i < p.Count; i = i + 1) { v[i] = Convert.ToInt32(p[i]); }
+        this.dailyMod = v[10];
+        this.difficulty = v[17];
+        int savedPerkStart = this.perkStart;
+        this.perkStart = 0;
+        this.NewRun(v[0], v[1], v[2], v[3], v[9] + v[4] * 7919, v[4]);
+        this.perkStart = savedPerkStart;
+        for (int i = 0; i < this.lv.Length; i = i + 1) { this.lv[i] = v[18 + i]; if (ArData.ups[i].rarity == 2 && v[18 + i] > 0) { this.epics = this.epics + 1; } }
+        this.seed = v[9];
+        this.maxHp = v[6]; this.hp = Math.Min(this.maxHp, v[5]);
+        this.score = v[7]; this.kills = v[8]; this.undyingUsed = v[11] == 1; this.bestCombo = v[12]; this.perfects = v[13];
+        this.time = v[14]; this.banked = v[15]; this.bossKills = v[16];
+        if (this.lv[14] > 0) { this.shield = 25 * this.lv[14]; }
+        return true;
+    }
+}

@@ -1,0 +1,194 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+
+namespace Arena;
+
+public class BoardEntry {
+    public int score; public int wave; public int ch; public int map; public int date;
+}
+
+// 局外存档：货币、等级、解锁、成就、排行榜、设置、进行中的局检查点。
+// 写盘先写 .tmp 再 rename（POSIX 原子替换），异常退出最多丢最后一次写入。
+public class ArMeta {
+    string path;
+    List<string> keys;
+    List<string> vals;
+    public List<int> newAch;       // 待弹出的成就提示
+
+    public ArMeta(string name) {
+        string home = Environment.GetEnvironmentVariable("HOME");
+        string dir = Environment.GetEnvironmentVariable("APPDATA");
+        if (dir == null || dir == "") {
+            if (home == null || home == "") { home = Path.GetTempPath(); }
+            dir = Path.Combine(home, ".zan-arena");
+        } else {
+            dir = Path.Combine(dir, "zan-arena");
+        }
+        string over = Environment.GetEnvironmentVariable("ARENA_SAVE_DIR");
+        if (over != null && over != "") { dir = over; }
+        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        this.path = Path.Combine(dir, name + ".txt");
+        this.newAch = new List<int>();
+        this.Load();
+    }
+
+    void Load() {
+        this.keys = new List<string>();
+        this.vals = new List<string>();
+        string p = this.path;
+        if (!File.Exists(p) && File.Exists(p + ".tmp")) { p = p + ".tmp"; }
+        if (!File.Exists(p)) { return; }
+        List<string> lines = File.ReadAllText(p).Split('\n');
+        for (int i = 0; i < lines.Count; i = i + 1) {
+            string ln = lines[i].Trim();
+            int eq = ln.IndexOf("=");
+            if (eq <= 0) { continue; }
+            this.keys.Add(ln.Substring(0, eq));
+            this.vals.Add(ln.Substring(eq + 1));
+        }
+    }
+
+    public void Save() {
+        string s = "";
+        for (int i = 0; i < this.keys.Count; i = i + 1) { s = s + this.keys[i] + "=" + this.vals[i] + "\n"; }
+        string tmp = this.path + ".tmp";
+        File.WriteAllText(tmp, s);
+        try { File.Move(tmp, this.path); } catch (Exception e) { File.WriteAllText(this.path, s); }
+    }
+
+    public void ResetAll() {
+        this.keys.Clear(); this.vals.Clear();
+        this.newAch.Clear();
+        this.Save();
+    }
+
+    int Find(string k) { for (int i = 0; i < this.keys.Count; i = i + 1) { if (this.keys[i] == k) { return i; } } return -1; }
+    public string Get(string k, string def) { int i = this.Find(k); return i < 0 ? def : this.vals[i]; }
+    public int GetInt(string k, int def) {
+        int i = this.Find(k);
+        if (i < 0 || this.vals[i] == "") { return def; }
+        return Convert.ToInt32(this.vals[i]);
+    }
+    public void Set(string k, string v) {
+        int i = this.Find(k);
+        if (i < 0) { this.keys.Add(k); this.vals.Add(v); } else { this.vals[i] = v; }
+    }
+    public void SetInt(string k, int v) { this.Set(k, Convert.ToString(v)); }
+    public void Add(string k, int d) { this.SetInt(k, this.GetInt(k, 0) + d); }
+    public void Max(string k, int v) { if (v > this.GetInt(k, 0)) { this.SetInt(k, v); } }
+    public void Remove(string k) { int i = this.Find(k); if (i >= 0) { this.keys.RemoveAt(i); this.vals.RemoveAt(i); } }
+
+    // ---------- 货币与等级 ----------
+    public int Shards() { return this.GetInt("shards", 0); }
+    public int Xp() { return this.GetInt("xp", 0); }
+    public static int XpFor(int level) { return 120 * (level - 1) * level / 2; }   // 到达该等级所需累计经验
+    public int Level() {
+        int lv = 1;
+        while (lv < 30 && this.Xp() >= ArMeta.XpFor(lv + 1)) { lv = lv + 1; }
+        return lv;
+    }
+    public void Earn(int n) {
+        this.Add("shards", n);
+        this.Add("xp", n);
+        this.Add("shardsTotal", n);
+    }
+    public bool Spend(int n) {
+        if (this.Shards() < n) { return false; }
+        this.Add("shards", -n);
+        return true;
+    }
+
+    // ---------- 解锁 ----------
+    public bool CharOpen(int i) { return i == 0 || this.GetInt("char" + Convert.ToString(i), 0) == 1; }
+    public bool WeaponOpen(int i) { return i == 0 || this.GetInt("wpn" + Convert.ToString(i), 0) == 1; }
+    public bool MapOpen(int i) { return i == 0 || this.GetInt("map" + Convert.ToString(i), 0) == 1; }
+    public void Open(string kind, int i) {
+        this.SetInt(kind + Convert.ToString(i), 1);
+        if (kind == "wpn") {
+            int n = 1;
+            for (int k = 1; k < ArData.weapons.Count; k = k + 1) { if (this.WeaponOpen(k)) { n = n + 1; } }
+            this.SetInt("weapons", n);
+        }
+    }
+    public int Perk(int i) { return this.GetInt("perk" + Convert.ToString(i), 0); }
+    public int PerkCost(int i) { return ArData.perks[i].baseCost * (this.Perk(i) + 1); }
+    public bool EndlessOpen() { return this.Level() >= 2 || this.GetInt("wins", 0) > 0; }
+
+    // ---------- 设置 ----------
+    public int MusicVol() { return this.GetInt("musicVol", 7); }
+    public int SfxVol() { return this.GetInt("sfxVol", 8); }
+    public int Shake() { return this.GetInt("shake", 2); }
+    public int Diff() { return this.GetInt("diff", 1); }
+
+    // ---------- 成就 ----------
+    public int AchProgress(int i) {
+        AchDef a = ArData.achs[i];
+        int v = this.GetInt(a.stat, 0);
+        if (a.stat == "winChars") {
+            v = 0;
+            for (int c = 0; c < 4; c = c + 1) { if (this.GetInt("winChar" + Convert.ToString(c), 0) > 0) { v = v + 1; } }
+        }
+        if (a.stat == "weapons") { v = Math.Max(1, v); }
+        return Math.Min(v, a.target);
+    }
+    public bool AchDone(int i) { return this.GetInt("ach" + Convert.ToString(i), 0) == 1; }
+    public int AchCount() { int n = 0; for (int i = 0; i < ArData.achs.Count; i = i + 1) { if (this.AchDone(i)) { n = n + 1; } } return n; }
+    // 检查新解锁成就（每个奖励 50 裂晶）
+    public void CheckAch() {
+        for (int i = 0; i < ArData.achs.Count; i = i + 1) {
+            if (this.AchDone(i)) { continue; }
+            if (this.AchProgress(i) >= ArData.achs[i].target) {
+                this.SetInt("ach" + Convert.ToString(i), 1);
+                this.Add("shards", 50);
+                this.newAch.Add(i);
+            }
+        }
+    }
+
+    // ---------- 排行榜（无尽，前 10） ----------
+    public List<BoardEntry> Board() {
+        List<BoardEntry> res = new List<BoardEntry>();
+        for (int i = 0; i < 10; i = i + 1) {
+            string s = this.Get("lb" + Convert.ToString(i), "");
+            if (s == "") { continue; }
+            List<string> p = s.Split('|');
+            if (p.Count < 5) { continue; }
+            BoardEntry e = new BoardEntry();
+            e.score = Convert.ToInt32(p[0]); e.wave = Convert.ToInt32(p[1]); e.ch = Convert.ToInt32(p[2]); e.map = Convert.ToInt32(p[3]); e.date = Convert.ToInt32(p[4]);
+            res.Add(e);
+        }
+        return res;
+    }
+    // 返回名次（0 起），没上榜返回 -1
+    public int AddBoard(int score, int wave, int ch, int map, int date) {
+        List<BoardEntry> b = this.Board();
+        int at = b.Count;
+        for (int i = 0; i < b.Count; i = i + 1) { if (score > b[i].score) { at = i; break; } }
+        if (at >= 10) { return -1; }
+        BoardEntry e = new BoardEntry();
+        e.score = score; e.wave = wave; e.ch = ch; e.map = map; e.date = date;
+        b.Insert(at, e);
+        for (int i = 0; i < 10; i = i + 1) {
+            if (i < b.Count) {
+                BoardEntry x = b[i];
+                this.Set("lb" + Convert.ToString(i), Convert.ToString(x.score) + "|" + Convert.ToString(x.wave) + "|" + Convert.ToString(x.ch) + "|" + Convert.ToString(x.map) + "|" + Convert.ToString(x.date));
+            }
+        }
+        return at;
+    }
+
+    // 每日挑战配置：按日期哈希，相邻日期也会不同
+    static int DH(int d, int salt) { Kit.KRng r = new Kit.KRng(d * 31 + salt * 7919); r.Next(); r.Next(); return r.Next(); }
+    public static int DChar(int d) { return ArMeta.DH(d, 1) % 4; }
+    public static int DWpn(int d) { return ArMeta.DH(d, 2) % 5; }
+    public static int DMap(int d) { return ArMeta.DH(d, 3) % 4; }
+    public static int DMod(int d) { return ArMeta.DH(d, 4) % 5; }
+
+    public static int Today() {
+        string over = Environment.GetEnvironmentVariable("ARENA_DATE");
+        if (over != null && over != "") { return Convert.ToInt32(over); }
+        DateTime d = DateTime.LocalNow();
+        return d.year * 10000 + d.month * 100 + d.day;
+    }
+}

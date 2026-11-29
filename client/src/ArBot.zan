@@ -1,0 +1,261 @@
+using System;
+using System.Collections.Generic;
+using Kit;
+
+namespace Arena;
+
+// 自动玩家：演示 / 巡演用「熟练」档，数值验证用「普通」档（有反应误差、会漏格挡、瞄准有偏差）。
+public class ArBot {
+    public double parryRate;    // 格挡成功率
+    public double aimErr;       // 瞄准误差（弧度）
+    public double dashRate;     // 危险时冲刺的概率
+    KRng rng;
+    double parryCd; double aimNoise; double noiseT; double decideT; bool willParry; double strafeDir = 1; double strafeT;
+
+    public ArBot(int level, int seed) {
+        this.rng = new KRng(seed);
+        if (level >= 2) { this.parryRate = 1.0; this.aimErr = 0.0; this.dashRate = 1.0; }
+        else if (level == 1) { this.parryRate = 0.7; this.aimErr = 0.08; this.dashRate = 0.75; }
+        else { this.parryRate = 0.45; this.aimErr = 0.16; this.dashRate = 0.5; }
+    }
+
+    public void Drive(ArGame g, double dt) {
+        Enemy near = null; double nd = 1e9;
+        for (int i = 0; i < g.enemies.Count; i = i + 1) {
+            Enemy e = g.enemies[i];
+            if (e.alpha < 0.5) { continue; }
+            double d = g.Dist(e.x, e.y, g.px, g.py) - e.r;
+            double w = ArData.IsBoss(e.kind) ? d - 60 : d;
+            if (w < nd) { nd = w; near = e; }
+        }
+        this.noiseT = this.noiseT - dt;
+        if (this.noiseT <= 0) { this.noiseT = 0.25; this.aimNoise = (this.rng.Unit() - 0.5) * 2 * this.aimErr; }
+        this.strafeT = this.strafeT - dt;
+        if (this.strafeT <= 0) { this.strafeT = 1.5 + this.rng.Unit() * 2; if (this.rng.Unit() < 0.4) { this.strafeDir = -this.strafeDir; } }
+        double ix = 0; double iy = 0;
+        double cx = ArGame.AX + ArGame.AW / 2 - g.px; double cy = ArGame.AY + ArGame.AH / 2 - g.py;
+        g.inDash = false;
+        if (near != null) {
+            double dx = near.x - g.px; double dy = near.y - g.py;
+            double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+            double lead = g.weapon == 4 ? 0 : d / 900;
+            double ax = near.x + near.vx * lead; double ay = near.y + near.vy * lead;
+            double a = Math.Atan2(ay - g.py, ax - g.px) + this.aimNoise;
+            g.inAimX = g.px + Math.Cos(a) * 200; g.inAimY = g.py + Math.Sin(a) * 200;
+            double want = g.weapon == 1 ? 150 : 260;
+            double keep = d < want ? -1 : (d > want + 150 ? 0.6 : 0);
+            ix = dx / d * keep + -dy / d * 0.7 * this.strafeDir; iy = dy / d * keep + dx / d * 0.7 * this.strafeDir;
+            if (nd < 34 && this.rng.Unit() < this.dashRate * dt * 20) { g.inDash = true; }
+        } else {
+            g.inAimX = g.px + 100; g.inAimY = g.py;
+        }
+        ix = ix + cx * 0.0025; iy = iy + cy * 0.0025;
+        // 避开毒池 / 毒液
+        for (int i = 0; i < g.zones.Count; i = i + 1) {
+            Zone z = g.zones[i];
+            if (z.kind == 0) { continue; }
+            double dx = g.px - z.x; double dy = g.py - z.y;
+            double d = Math.Sqrt(dx * dx + dy * dy) + 0.001;
+            if (d < z.r + 50) { ix = ix + dx / d * 1.6; iy = iy + dy / d * 1.6; }
+        }
+        // 避开雷束
+        for (int i = 0; i < g.beams.Count; i = i + 1) {
+            Beam b = g.beams[i];
+            double nx = -Math.Sin(b.ang); double ny = Math.Cos(b.ang);
+            double rx = g.px - b.x; double ry = g.py - b.y;
+            double along = rx * Math.Cos(b.ang) + ry * Math.Sin(b.ang);
+            double side = rx * nx + ry * ny;
+            if (along > 0 && along < b.len && Math.Abs(side) < 110) {
+                double s = side >= 0 ? 1 : -1;
+                if (b.rot * s < 0) { s = -s * 0.3; }   // 雷束朝我转来：顺着转向跑
+                ix = ix + nx * s * 1.5; iy = iy + ny * s * 1.5;
+                if (Math.Abs(side) < 30 && b.warn <= 0 && this.rng.Unit() < this.dashRate * dt * 10) { g.inDash = true; }
+            }
+        }
+        // 冲击环：快到身边时冲刺穿过
+        for (int i = 0; i < g.shocks.Count; i = i + 1) {
+            Shock s = g.shocks[i];
+            if (!s.enemyOwned || s.hit) { continue; }
+            double d = g.Dist(g.px, g.py, s.x, s.y);
+            if (d - s.r > 0 && d - s.r < 40 && this.rng.Unit() < this.dashRate * dt * 15) { g.inDash = true; }
+        }
+        g.inMoveX = ix; g.inMoveY = iy;
+        g.inFire = near != null;
+        // 格挡：每个威胁窗口只掷一次骰
+        bool threat = false;
+        for (int i = 0; i < g.bullets.Count; i = i + 1) {
+            Bullet b = g.bullets[i];
+            if (!b.enemy) { continue; }
+            double dx = b.x - g.px; double dy = b.y - g.py;
+            double d = Math.Sqrt(dx * dx + dy * dy);
+            if (d < 64 && dx * b.vx + dy * b.vy < 0) { threat = true; }
+        }
+        for (int i = 0; i < g.enemies.Count; i = i + 1) {
+            Enemy e = g.enemies[i];
+            if (ArData.IsBoss(e.kind) || e.stun > 0) { continue; }
+            if (g.Dist(e.x, e.y, g.px, g.py) < e.r + 40 && (e.kind == 2 && e.state == 2 || e.kind == 0)) { threat = true; }
+        }
+        this.decideT = this.decideT - dt;
+        if (this.parryCd > 0) { this.parryCd = this.parryCd - dt; }
+        g.inParry = false;
+        if (threat && this.decideT <= 0) {
+            this.decideT = 0.35;
+            this.willParry = this.rng.Unit() < this.parryRate;
+            if (this.willParry && this.parryCd <= 0) { g.inParry = true; this.parryCd = 0.3; }
+        }
+        g.inSkill = g.skill >= 100 && near != null && (g.enemies.Count >= 4 || g.boss != null);
+        if (g.inSkill && near != null) { g.inAimX = near.x; g.inAimY = near.y; }
+    }
+
+    // 强化选择：史诗 > 能凑共鸣的 > 稀有 > 生命不足时选生存
+    public int Pick(ArGame g) {
+        int best = 0; double bs = -1e9;
+        for (int k = 0; k < 3; k = k + 1) {
+            int id = g.offer[k];
+            double s = this.rng.Unit() * 3;
+            if (id == ArData.UpSwap) { s = s + (g.weapon == 0 ? 8 : -5); }
+            else {
+                UpDef d = ArData.ups[id];
+                s = s + d.rarity * 6;
+                int tc = g.TagCount(d.tag);
+                if (g.lv[id] == 0 && tc == 2) { s = s + 9; }
+                if (d.tag == ArData.TagLife && g.hp < g.maxHp * 0.5) { s = s + 6; }
+                if (d.tag == ArData.TagFire) { s = s + 2; }
+            }
+            if (s > bs) { bs = s; best = k; }
+        }
+        return best;
+    }
+}
+
+// 批量模拟：ARENA_SIM=<每组局数>，无头跑完整征程，输出胜率、平均时长、卡点。
+public class ArSim {
+    public static void Run(int n, int level, int mode) {
+        ArData.Init();
+        int combos = 16;
+        int[] win = new int[16]; double[] dur = new double[16]; int[] runs = new int[16]; double[] waveSum = new double[16];
+        int[] wWin = new int[5]; int[] wRuns = new int[5];
+        int[] deathWave = new int[21];
+        int[] cause = new int[13];
+        double totalTime = 0; int totalRuns = 0; int totalWins = 0;
+        for (int ch = 0; ch < 4; ch = ch + 1) {
+            for (int map = 0; map < 4; map = map + 1) {
+                for (int r = 0; r < n; r = r + 1) {
+                    ArGame g = new ArGame();
+                    g.difficulty = 1; g.rerollBase = 1;
+                    g.unlockedWeapons = new List<int>();
+                    for (int w = 0; w < 5; w = w + 1) { g.unlockedWeapons.Add(w); }
+                    int weapon = (r + ch + map) % 5;
+                    int seed = 1000 + ch * 7919 + map * 104729 + r * 13 + level * 31;
+                    g.NewRun(mode, ch, weapon, map, seed, 1);
+                    ArBot bot = new ArBot(level, seed + 1);
+                    double dt = 1.0 / 60.0;
+                    int guard = 0;
+                    while (g.phase != ArGame.POver && guard < 60 * 60 * 40) {
+                        if (g.phase == ArGame.PUpgrade) { if (g.offerT > 0.3) { g.Choose(bot.Pick(g)); } }
+                        else { bot.Drive(g, dt); }
+                        g.Update(dt);
+                        guard = guard + 1;
+                    }
+                    int k = ch * 4 + map;
+                    runs[k] = runs[k] + 1; dur[k] = dur[k] + g.time; waveSum[k] = waveSum[k] + (g.won ? 20 : g.wave);
+                    wRuns[weapon] = wRuns[weapon] + 1;
+                    totalRuns = totalRuns + 1; totalTime = totalTime + g.time;
+                    if (g.won) { win[k] = win[k] + 1; wWin[weapon] = wWin[weapon] + 1; totalWins = totalWins + 1; }
+                    else {
+                        deathWave[Math.Min(20, g.wave)] = deathWave[Math.Min(20, g.wave)] + 1;
+                        int c = g.deathKind < 0 ? (g.deathKind == -2 ? 11 : 12) : g.deathKind;
+                        if (c > 12) { c = 12; }
+                        cause[c] = cause[c] + 1;
+                    }
+                }
+            }
+        }
+        string lvName = level == 0 ? "新手" : (level == 1 ? "熟练" : "完美");
+        Console.WriteLine("## 模拟玩家（" + lvName + "）· " + (mode == ArGame.MEndless ? "无尽模式（表中「均到第 N 波」即平均阵亡波次）" : "征程 20 波") + " · 标准难度 · 每组 " + Convert.ToString(n) + " 局，共 " + Convert.ToString(totalRuns) + " 局");
+        Console.WriteLine("总胜率 " + ArSim.Pct(totalWins, totalRuns) + " · 平均时长 " + ArSim.Min(totalTime / totalRuns));
+        Console.WriteLine("");
+        Console.WriteLine("| 角色 \\ 地图 | 霓虹熔炉 | 冰晶回廊 | 毒蚀沼地 | 风暴核心 | 合计 |");
+        Console.WriteLine("|---|---|---|---|---|---|");
+        for (int ch = 0; ch < 4; ch = ch + 1) {
+            string row = "| " + ArData.chars[ch].name + " |";
+            int cw = 0; int cr = 0;
+            for (int map = 0; map < 4; map = map + 1) {
+                int k = ch * 4 + map;
+                row = row + " " + ArSim.Pct(win[k], runs[k]) + " · " + ArSim.Min(dur[k] / Math.Max(1, runs[k])) + " · 均到第 " + Convert.ToString((int)Math.Round(waveSum[k] / Math.Max(1, runs[k]))) + " 波 |";
+                cw = cw + win[k]; cr = cr + runs[k];
+            }
+            Console.WriteLine(row + " " + ArSim.Pct(cw, cr) + " |");
+        }
+        Console.WriteLine("");
+        string ws = "武器胜率：";
+        for (int w = 0; w < 5; w = w + 1) { ws = ws + ArData.weapons[w].name + " " + ArSim.Pct(wWin[w], wRuns[w]) + "  "; }
+        Console.WriteLine(ws);
+        string dw = "阵亡波次分布：";
+        for (int w = 1; w <= 20; w = w + 1) { if (deathWave[w] > 0) { dw = dw + "W" + Convert.ToString(w) + "×" + Convert.ToString(deathWave[w]) + " "; } }
+        Console.WriteLine(dw);
+        string cs = "致死来源：";
+        for (int c = 0; c < 13; c = c + 1) {
+            if (cause[c] == 0) { continue; }
+            string nm = c == 11 ? "毒池" : (c == 12 ? "风暴雷束" : ArData.EnemyName(c));
+            cs = cs + nm + "×" + Convert.ToString(cause[c]) + " ";
+        }
+        Console.WriteLine(cs);
+    }
+    static string Pct(int a, int b) { if (b == 0) { return "-"; } return Convert.ToString((int)Math.Round(100.0 * a / b)) + "%"; }
+    static string Min(double s) { int m = (int)(s / 60); int ss = (int)s % 60; return Convert.ToString(m) + "分" + (ss < 10 ? "0" : "") + Convert.ToString(ss) + "秒"; }
+}
+
+// 自检：ARENA_SELFTEST=1（配合 ARENA_SAVE_DIR 指向临时目录）
+public class ArTest {
+    static int fails;
+    static void Check(bool ok, string what) {
+        if (!ok) { ArTest.fails = ArTest.fails + 1; Console.WriteLine("FAIL " + what); } else { Console.WriteLine("ok   " + what); }
+    }
+    public static int Run() {
+        ArData.Init();
+        ArTest.Check(ArData.chars.Count == 4 && ArData.weapons.Count == 5 && ArData.maps.Count == 4, "内容：4 角色 / 5 武器 / 4 地图");
+        ArTest.Check(ArData.ups.Count == 21 && ArData.achs.Count == 25 && ArData.perks.Count == 4, "内容：21 强化 / 25 成就 / 4 芯片");
+        // 存档读写
+        ArMeta m = new ArMeta("selftest");
+        m.ResetAll();
+        m.Earn(500); m.Open("wpn", 2); m.SetInt("kills", 600);
+        m.CheckAch();
+        m.Save();
+        ArMeta m2 = new ArMeta("selftest");
+        ArTest.Check(m2.Shards() >= 500 && m2.WeaponOpen(2) && m2.GetInt("kills", 0) == 600, "存档写入后重新读取一致");
+        ArTest.Check(m2.AchDone(1) && !m2.AchDone(2), "成就：百人斩解锁、千人斩未解锁");
+        ArTest.Check(m2.Level() >= 3, "等级随经验增长（500 经验 → 等级 " + Convert.ToString(m2.Level()) + "）");
+        int r0 = m2.AddBoard(100, 3, 0, 0, 20260101); int r1 = m2.AddBoard(300, 5, 1, 1, 20260102); int r2 = m2.AddBoard(200, 4, 2, 2, 20260103);
+        ArTest.Check(r0 == 0 && r1 == 0 && r2 == 1 && m2.Board()[0].score == 300 && m2.Board()[2].score == 100, "排行榜按分数插入排序");
+        // 每日配置稳定且相邻日期不同
+        int same = 0;
+        for (int d = 20261101; d < 20261128; d = d + 1) { if (ArMeta.DMod(d) == ArMeta.DMod(d + 1) && ArMeta.DMap(d) == ArMeta.DMap(d + 1) && ArMeta.DChar(d) == ArMeta.DChar(d + 1)) { same = same + 1; } }
+        ArTest.Check(ArMeta.DChar(20261127) == ArMeta.DChar(20261127) && same < 3, "每日挑战：同日同配置，相邻日几乎都不同");
+        // 检查点往返
+        ArGame g = new ArGame();
+        g.rerollBase = 1;
+        g.NewRun(ArGame.MCampaign, 2, 3, 1, 4242, 7);
+        g.lv[0] = 2; g.lv[17] = 1; g.score = 5555; g.kills = 77; g.hp = 61;
+        string snap = g.Snapshot();
+        ArGame h = new ArGame();
+        bool ok = h.Restore(snap);
+        ArTest.Check(ok && h.wave == 7 && h.ch == 2 && h.weapon == 3 && h.map == 1 && h.lv[0] == 2 && h.lv[17] == 1 && h.score == 5555 && h.kills == 77 && (int)h.hp == 61, "检查点：保存后恢复到同一波、同角色武器地图与构筑");
+        ArTest.Check(!h.Restore("1,2,3"), "检查点：损坏数据被拒绝");
+        // 首领顺序：本图首领在第 20 波
+        ArGame b = new ArGame();
+        b.NewRun(ArGame.MCampaign, 0, 0, 2, 1, 20);
+        ArTest.Check(b.bossWave && b.bossId == 2, "第 20 波是本图首领（毒蚀沼地 → 腐蚀母巢）");
+        // 强化：共鸣
+        ArGame c = new ArGame();
+        c.NewRun(ArGame.MCampaign, 0, 0, 0, 3, 1);
+        c.lv[0] = 1; c.lv[1] = 1; ArTest.Check(!c.Reso(0), "火力 2 项未共鸣");
+        c.lv[3] = 1; ArTest.Check(c.Reso(0), "火力 3 项激活共鸣");
+        // 胜利判定：征程 20 波 / 每日 10 波
+        ArGame w = new ArGame();
+        w.NewRun(ArGame.MDaily, 0, 0, 0, 5, 1);
+        ArTest.Check(w.lastWave == 10, "每日挑战 10 波定胜负");
+        Console.WriteLine(ArTest.fails == 0 ? "arena_SELFTEST_OK" : "arena_SELFTEST_FAIL " + Convert.ToString(ArTest.fails));
+        return ArTest.fails;
+    }
+}

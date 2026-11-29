@@ -1,0 +1,626 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+namespace Arena;
+
+// 局内渲染：场地（按地图换皮）、障碍、危害、实体、HUD。
+public class ArView {
+    static List<double> crackX; static List<double> crackY; static List<int> crackN; static int crackMap = -1;
+    public static double time;
+    public static double shakeMul = 1;
+
+    static void BuildCracks(int map) {
+        ArView.crackX = new List<double>(); ArView.crackY = new List<double>(); ArView.crackN = new List<int>();
+        KRng r = new KRng(77 + map * 31);
+        int count = map == 3 ? 5 : 7;
+        for (int c = 0; c < count; c = c + 1) {
+            double x = ArGame.AX + 80 + r.Unit() * (ArGame.AW - 160);
+            double y = ArGame.AY + 60 + r.Unit() * (ArGame.AH - 120);
+            double a = r.Unit() * Math.PI * 2;
+            int n = 6 + r.Range(5);
+            ArView.crackN.Add(n);
+            for (int i = 0; i < n; i = i + 1) {
+                ArView.crackX.Add(x); ArView.crackY.Add(y);
+                a = a + (r.Unit() - 0.5) * (map == 1 ? 0.5 : 1.3);
+                double l = 22 + r.Unit() * 30;
+                x = x + Math.Cos(a) * l; y = y + Math.Sin(a) * l;
+            }
+        }
+        ArView.crackMap = map;
+    }
+
+    public static void Floor(ArGame g, double sx, double sy, bool playing) {
+        MapDef md = ArData.maps[g.map];
+        if (ArView.crackMap != g.map) { ArView.BuildCracks(g.map); }
+        double x0 = ArGame.AX + sx; double y0 = ArGame.AY + sy;
+        G.Glow(x0 + ArGame.AW / 2, y0 + ArGame.AH / 2, 760, G.Lerp(md.floorTop, md.accent, 0.12) | (0xFF << 24), 160);
+        G.RGrad(x0, y0, ArGame.AW, ArGame.AH, 6, md.floorTop, md.floorBot);
+        double step = 36; double rowH = step * 0.866;
+        int row = 0;
+        for (double y = y0 + 18; y < y0 + ArGame.AH - 6; y = y + rowH) {
+            double off = row % 2 == 0 ? 0 : step / 2;
+            for (double x = x0 + 18 + off; x < x0 + ArGame.AW - 6; x = x + step) {
+                double dx = x - g.px - sx; double dy = y - g.py - sy;
+                double d2 = dx * dx + dy * dy;
+                if (playing && d2 < 160 * 160) {
+                    double a = 1 - Math.Sqrt(d2) / 160;
+                    G.Rect(x - 1.5, y - 1.5, 3, 3, G.Lerp(md.dot, ArData.chars[g.ch].color, a * 0.8));
+                } else {
+                    G.Rect(x - 1, y - 1, 2, 2, md.dot);
+                }
+            }
+            row = row + 1;
+        }
+        double pulse = 0.55 + 0.45 * Math.Sin(ArView.time * 1.7);
+        int k = 0;
+        for (int ci = 0; ci < ArView.crackN.Count; ci = ci + 1) {
+            int n = ArView.crackN[ci];
+            for (int i = 0; i + 1 < n; i = i + 1) {
+                double ax = ArView.crackX[k + i] + sx; double ay = ArView.crackY[k + i] + sy;
+                double bx = ArView.crackX[k + i + 1] + sx; double by = ArView.crackY[k + i + 1] + sy;
+                G.Line(ax, ay, bx, by, G.A(md.crack, 0.16 * pulse), 7);
+                G.Line(ax, ay, bx, by, G.A(md.crack, 0.45 * pulse + 0.15), 1.6);
+            }
+            k = k + n;
+        }
+        if (g.map == 3) {
+            // 风暴核心：外圈警示条纹
+            for (double x = x0 + 10; x < x0 + ArGame.AW - 20; x = x + 28) {
+                G.Line(x, y0 + 4, x + 12, y0 + 4, G.A(md.accent, 0.35), 3);
+                G.Line(x, y0 + ArGame.AH - 4, x + 12, y0 + ArGame.AH - 4, G.A(md.accent, 0.35), 3);
+            }
+        }
+        G.RStroke(x0 - 3, y0 - 3, ArGame.AW + 6, ArGame.AH + 6, 8, G.A(md.accent, 0.3), 2);
+        G.RStroke(x0, y0, ArGame.AW, ArGame.AH, 6, G.Lerp(md.dot, md.accent, 0.2), 1.5);
+        for (int i = 0; i < 4; i = i + 1) {
+            double cxp = i % 2 == 0 ? x0 : x0 + ArGame.AW;
+            double cyp = i < 2 ? y0 : y0 + ArGame.AH;
+            double dx = i % 2 == 0 ? 1 : -1; double dy = i < 2 ? 1 : -1;
+            G.Line(cxp, cyp, cxp + dx * 40, cyp, md.accent, 3);
+            G.Line(cxp, cyp, cxp, cyp + dy * 40, md.accent, 3);
+        }
+    }
+
+    public static void Zones(ArGame g, double sx, double sy) {
+        for (int i = 0; i < g.zones.Count; i = i + 1) {
+            Zone z = g.zones[i];
+            double x = z.x + sx; double y = z.y + sy;
+            if (z.kind == 0) {
+                double a = z.life < 2 ? z.life / 2 : 1;
+                G.Glow(x, y, z.r, G.A(0xFF8FD8FF, 0.35 * a), 70);
+                G.Circle(x, y, z.r * 0.96, G.A(0x2A9FE0FF, a));
+                for (int c = 0; c < 6; c = c + 1) {
+                    double ca = c * Math.PI / 3 + z.x * 0.02;
+                    G.Line(x + Math.Cos(ca) * z.r * 0.15, y + Math.Sin(ca) * z.r * 0.15, x + Math.Cos(ca) * z.r * 0.85, y + Math.Sin(ca) * z.r * 0.85, G.A(0x40E8FAFF, a), 1.2);
+                }
+                G.Ring(x, y, z.r * 0.96, G.A(0x90CFF4FF, a), 1.5);
+                for (int s = 0; s < 4; s = s + 1) {
+                    double aa = s * 1.7 + z.x * 0.01;
+                    double tw = 0.5 + 0.5 * Math.Sin(ArView.time * 3 + s * 2 + z.y);
+                    G.Rect(x + Math.Cos(aa) * z.r * 0.6 - 1, y + Math.Sin(aa) * z.r * 0.5 - 1, 2.5, 2.5, G.A(0xFFFFFFFF, tw * a));
+                }
+            } else if (z.warn > 0) {
+                double p = 1 - z.warn / 1.0;
+                G.Ring(x, y, z.r, G.A(0xFF8CFF4D, 0.4 + 0.5 * p), 2);
+                G.Circle(x, y, z.r * p, 0x308CFF4D);
+                G.Line(x - 8, y, x + 8, y, 0xA08CFF4D, 2); G.Line(x, y - 8, x, y + 8, 0xA08CFF4D, 2);
+            } else {
+                double a = z.kind == 2 && z.life < 1.5 ? z.life / 1.5 : 1;
+                G.Glow(x, y, z.r * 1.3, G.A(0xFF4DFF6B, 0.25 * a), 100);
+                G.Circle(x, y, z.r, G.A(0xC0102A10, a));
+                G.Circle(x, y, z.r * 0.86, G.A(0x7036A030, a));
+                G.Circle(x - z.r * 0.2, y - z.r * 0.25, z.r * 0.4, G.A(0x305CFF5A, a));
+                G.Ring(x, y, z.r, G.A(0xFF7CFF6B, 0.7 * a), 2);
+                for (int s = 0; s < 5; s = s + 1) {
+                    double ph = (ArView.time * 0.8 + s * 0.37 + z.x * 0.003) % 1.0;
+                    double aa = s * 2.3 + z.y * 0.01;
+                    double rr = z.r * 0.55 * ((s * 0.29) % 1.0);
+                    G.Ring(x + Math.Cos(aa) * rr, y + Math.Sin(aa) * rr, 3 + ph * 7, G.A(0xFFB0FF9A, (1 - ph) * a), 1.2);
+                }
+            }
+        }
+    }
+
+    public static void Obstacles(ArGame g, double sx, double sy) {
+        MapDef md = ArData.maps[g.map];
+        for (int i = 0; i < g.walls.Count; i = i + 1) {
+            Wall w = g.walls[i];
+            double x = w.x + sx; double y = w.y + sy;
+            G.Rect(x + 5, y + 7, w.w, w.h, 0x60000000);
+            G.RGrad(x, y, w.w, w.h, 4, 0xFF2A3E5C, 0xFF1A273C);
+            G.RStroke(x, y, w.w, w.h, 4, G.A(md.accent, 0.6), 1.5);
+            G.Rect(x + 4, y + 4, w.w - 8, 3, G.A(0xFFFFFFFF, 0.25));
+            bool vertical = w.h > w.w;
+            for (double t = 18; t < (vertical ? w.h : w.w) - 10; t = t + 30) {
+                if (vertical) { G.Rect(x + w.w / 2 - 2, y + t, 4, 10, G.A(md.accent, 0.5 + 0.3 * Math.Sin(ArView.time * 2 + t))); }
+                else { G.Rect(x + t, y + w.h / 2 - 2, 10, 4, G.A(md.accent, 0.5 + 0.3 * Math.Sin(ArView.time * 2 + t))); }
+            }
+        }
+        for (int i = 0; i < g.pillars.Count; i = i + 1) {
+            Pillar p = g.pillars[i];
+            double x = p.x + sx; double y = p.y + sy;
+            bool pylon = g.map == 3 && i == g.pillars.Count - 1;
+            G.Circle(x + 5, y + 8, p.r, 0x60000000);
+            ArDraw.Ngon(x, y, p.r + 2, 8, Math.PI / 8, 0xFF1C2638);
+            ArDraw.Ngon(x, y - 3, p.r - 4, 8, Math.PI / 8, G.Lerp(0xFF26334C, md.floorTop | (0xFF << 24), 0.2));
+            ArDraw.NgonStroke(x, y - 3, p.r - 4, 8, Math.PI / 8, G.Lerp(0xFF3C5078, md.accent, 0.3), 1.5);
+            G.Circle(x, y - 3, p.r * 0.32, 0xFF101724);
+            if (pylon) {
+                double pu = 0.6 + 0.4 * Math.Sin(ArView.time * 6);
+                G.Glow(x, y - 3, p.r * 1.6, G.A(md.accent, 0.6 * pu), 160);
+                G.Circle(x, y - 3, p.r * 0.32, md.accent);
+            } else {
+                G.Glow(x, y - 3, p.r * 0.5, G.A(md.accent, 0.5 + 0.3 * Math.Sin(ArView.time * 2 + i)), 120);
+            }
+        }
+    }
+
+    public static void Hazards(ArGame g, double sx, double sy) {
+        for (int i = 0; i < g.beams.Count; i = i + 1) {
+            Beam b = g.beams[i];
+            double x0 = b.x + sx; double y0 = b.y + sy;
+            double x1 = x0 + Math.Cos(b.ang) * b.len; double y1 = y0 + Math.Sin(b.ang) * b.len;
+            if (b.warn > 0) {
+                bool on = ((int)(ArView.time * 12)) % 2 == 0;
+                G.Line(x0, y0, x1, y1, G.A(0xFFFFB84D, on ? 0.55 : 0.25), 2);
+                // 预示旋转方向的小箭头
+                double ax = x0 + Math.Cos(b.ang) * 140; double ay = y0 + Math.Sin(b.ang) * 140;
+                double dir = b.rot > 0 ? 1 : -1;
+                ArDraw.Dart(ax + -Math.Sin(b.ang) * 16 * dir, ay + Math.Cos(b.ang) * 16 * dir, 7, b.ang + Math.PI / 2 * dir, 0.3, 0xC0FFB84D);
+            } else {
+                G.Line(x0, y0, x1, y1, 0x50FF8A2E, 22);
+                G.Line(x0, y0, x1, y1, 0xB0FFC060, 10);
+                G.Line(x0, y0, x1, y1, 0xFFFFF4D0, 3);
+            }
+        }
+        for (int i = 0; i < g.shocks.Count; i = i + 1) {
+            Shock s = g.shocks[i];
+            if (s.speed < 0) {
+                double a = 1 - s.dmg / 0.35;
+                G.Ring(s.x + sx, s.y + sy, s.r * (0.6 + 0.4 * (1 - a)), G.A(0xFFE0C8FF, a), 3 * a + 1);
+            } else if (s.r > 0) {
+                double a = 1 - s.r / s.max;
+                G.Ring(s.x + sx, s.y + sy, s.r, G.A(0xFF9FE8FF, 0.25 + 0.5 * a), 16);
+                G.Ring(s.x + sx, s.y + sy, s.r, G.A(0xFFFFFFFF, 0.8 * a + 0.2), 3);
+            }
+        }
+        for (int i = 0; i < g.fireTrail.Count; i = i + 1) {
+            Trail t = g.fireTrail[i];
+            double a = t.life / 2.0;
+            G.Glow(t.x + sx, t.y + sy, 18, G.A(0xFF38E1FF, 0.5 * a), 120);
+        }
+    }
+
+    public static void Portals(ArGame g, double sx, double sy) {
+        for (int i = 0; i < g.portals.Count; i = i + 1) {
+            Portal p = g.portals[i];
+            double big = ArData.IsBoss(p.kind) ? 2.6 : 1;
+            double a = Math.Min(1, (1.0 - p.t) + 0.3);
+            int col = ArData.EnemyColor(p.kind);
+            G.Glow(p.x + sx, p.y + sy, 34 * big, G.A(col, 0.5 * a), 120);
+            G.Ring(p.x + sx, p.y + sy, (10 + 16 * a) * big, G.A(col, a), 2);
+            ArDraw.NgonStroke(p.x + sx, p.y + sy, 22 * big, 4, ArView.time * 3, G.A(col, 0.6), 1.5);
+        }
+    }
+
+    public static void Bullets(ArGame g, double sx, double sy) {
+        for (int i = 0; i < g.pickups.Count; i = i + 1) {
+            Pickup p = g.pickups[i];
+            if (p.life < 3 && ((int)(p.life * 8)) % 2 == 0) { continue; }
+            double bob = Math.Sin(p.t * 5) * 2;
+            G.Glow(p.x + sx, p.y + sy + bob, 20, G.A(ArDraw.Mint, 0.6), 120);
+            G.Rect(p.x + sx - 3, p.y + sy + bob - 8, 6, 16, ArDraw.Mint);
+            G.Rect(p.x + sx - 8, p.y + sy + bob - 3, 16, 6, ArDraw.Mint);
+        }
+        for (int i = 0; i < g.bullets.Count; i = i + 1) {
+            Bullet b = g.bullets[i];
+            double x = b.x + sx; double y = b.y + sy;
+            if (b.enemy) {
+                int col = b.style == 5 ? 0xFF9FE8FF : (b.style == 6 ? 0xFF8CFF4D : ArDraw.Pink);
+                double pu = 0.8 + 0.2 * Math.Sin(ArView.time * 18 + i);
+                G.Glow(x, y, b.r * 2.6, G.A(col, 0.7), 140);
+                if (b.style == 5) { ArDraw.Dart(x, y, b.r + 2, Math.Atan2(b.vy, b.vx), 0.3, col); }
+                else { G.Circle(x, y, b.r * pu, col); }
+                G.Circle(x, y, b.r * 0.42, 0xFFFFF0F6);
+                if (b.homing) { G.Ring(x, y, b.r + 4, G.A(col, 0.5), 1); }
+            } else if (b.reflected) {
+                G.Glow(x, y, 26, G.A(ArDraw.Gold, 0.8), 150);
+                G.Line(x, y, x - b.vx * 0.03, y - b.vy * 0.03, G.A(ArDraw.Gold, 0.6), 8);
+                G.Circle(x, y, b.r, ArDraw.Gold);
+                G.Circle(x, y, b.r * 0.5, 0xFFFFFFFF);
+            } else {
+                int col = b.crit ? ArDraw.Gold : ArData.weapons[g.weapon].color;
+                if (b.style == 4) { col = 0xFF5BF0A0; }
+                if (b.style == 1) {
+                    G.Circle(x, y, 3.5, col);
+                    G.Line(x, y, x - b.vx * 0.012, y - b.vy * 0.012, G.A(col, 0.5), 3);
+                } else if (b.style == 2) {
+                    G.Line(x, y, x - b.vx * 0.03, y - b.vy * 0.03, G.A(col, 0.4), 10);
+                    G.Line(x, y, x - b.vx * 0.026, y - b.vy * 0.026, 0xFFFFFDE8, 3.5);
+                } else if (b.style == 3) {
+                    double a = Math.Atan2(b.vy, b.vx);
+                    G.Glow(x - b.vx * 0.02, y - b.vy * 0.02, 10, G.A(col, 0.5), 120);
+                    ArDraw.Dart(x, y, 5, a, 0.4, col);
+                } else {
+                    G.Line(x, y, x - b.vx * 0.022, y - b.vy * 0.022, G.A(col, 0.45), 5);
+                    G.Line(x, y, x - b.vx * 0.012, y - b.vy * 0.012, 0xFFE6FBFF, 2.5);
+                }
+            }
+        }
+        for (int i = 0; i < g.bolts.Count; i = i + 1) {
+            Bolt b = g.bolts[i];
+            double a = b.life / 0.12;
+            double mx = (b.x0 + b.x1) / 2 + (Math.Sin(ArView.time * 50 + i) * 12); double my = (b.y0 + b.y1) / 2 + Math.Cos(ArView.time * 43 + i) * 12;
+            G.Line(b.x0 + sx, b.y0 + sy, mx + sx, my + sy, G.A(0xFFB57BFF, 0.5 * a), 7);
+            G.Line(mx + sx, my + sy, b.x1 + sx, b.y1 + sy, G.A(0xFFB57BFF, 0.5 * a), 7);
+            G.Line(b.x0 + sx, b.y0 + sy, mx + sx, my + sy, G.A(0xFFF4E8FF, a), 2);
+            G.Line(mx + sx, my + sy, b.x1 + sx, b.y1 + sy, G.A(0xFFF4E8FF, a), 2);
+        }
+    }
+
+    public static void Player(ArGame g, double sx, double sy) {
+        if (g.phase == ArGame.POver && !g.won) { return; }
+        int col = ArData.chars[g.ch].color;
+        int dark = G.Lerp(col, 0xFF000000, 0.55);
+        double x = g.px + sx; double y = g.py + sy;
+        if (g.shadeFx > 0) {
+            double a = g.shadeFx / 0.5;
+            G.Line(g.shadeX0 + sx, g.shadeY0 + sy, x, y, G.A(col, 0.35 * a), 26);
+            G.Line(g.shadeX0 + sx, g.shadeY0 + sy, x, y, G.A(0xFFFFFFFF, 0.8 * a), 3);
+        }
+        for (int i = g.trailX.Count - 1; i >= 1; i = i - 1) {
+            double a = 1 - (double)i / g.trailX.Count;
+            G.Circle(g.trailX[i] + sx, g.trailY[i] + sy, 12 * a, G.A(g.dashT > 0 ? 0xFFFFFFFF : col, (g.dashT > 0 ? 0.45 : 0.16) * a));
+        }
+        if (g.domeT > 0) {
+            double a = Math.Min(1, g.domeT / 0.5);
+            G.Circle(x, y, 110, G.A(0x30FFB84D, a));
+            ArDraw.NgonStroke(x, y, 112, 6, ArView.time * 0.8, G.A(0xFFFFD48A, 0.8 * a), 2.5);
+            ArDraw.NgonStroke(x, y, 104, 6, -ArView.time * 0.5, G.A(0xFFFFD48A, 0.35 * a), 1.5);
+        }
+        bool blink = g.iframes > 0 && g.dashT <= 0 && ((int)(ArView.time * 20)) % 2 == 0;
+        G.Glow(x, y, 46, G.A(col, 0.45), 110);
+        G.Circle(x + 3, y + 5, 15, 0x70000000);
+        if (!blink) {
+            if (g.ch == 2) {
+                ArDraw.Ngon(x, y, 17, 6, g.aim, dark); ArDraw.Ngon(x, y, 14, 6, g.aim, col);
+            } else if (g.ch == 1) {
+                ArDraw.Ngon(x, y, 16, 4, g.aim + Math.PI / 4, dark); ArDraw.Ngon(x, y, 13, 4, g.aim + Math.PI / 4, col);
+            } else {
+                G.Circle(x, y, 15, dark); G.Circle(x, y, 12.5, col);
+            }
+            G.Circle(x - 3, y - 4, 5, 0x70FFFFFF);
+            double a = g.aim;
+            ArDraw.Dart(x + Math.Cos(a) * 7, y + Math.Sin(a) * 7, 8, a, 0.25, 0xFFF4FDFF);
+            G.Ring(x, y, 15, G.Lerp(col, 0xFFFFFFFF, 0.5), 1.5);
+        }
+        if (g.shield > 0) { G.Ring(x, y, 21, G.A(0xFF5BF0A0, 0.4 + 0.3 * Math.Sin(ArView.time * 5)), 2); }
+        if (g.droneT > 0) {
+            for (int k = 0; k < 2; k = k + 1) {
+                double a = g.time * 3 + k * Math.PI;
+                double dx = x + Math.Cos(a) * 52; double dy = y + Math.Sin(a) * 52;
+                G.Glow(dx, dy, 14, 0x905BF0A0, 120);
+                ArDraw.Ngon(dx, dy, 7, 3, a * 2, 0xFF5BF0A0);
+            }
+        }
+        if (g.muzzle > 0) { G.Glow(x + Math.Cos(g.aim) * 24, y + Math.Sin(g.aim) * 24, 16, 0xE0E6FBFF, 200); }
+        if (g.parryT > 0) {
+            double r = g.ParryRadius();
+            G.Ring(x, y, r, 0xC0FFE27A, 3);
+            G.Ring(x, y, r - 5, 0x50FFE27A, 6);
+            int a0 = (int)(ArView.time * 720) % 360;
+            G.Arc(x, y, r - 2, r + 3, a0, a0 + 60, 0xFFFFFFFF);
+            G.Arc(x, y, r - 2, r + 3, a0 + 180, a0 + 240, 0xFFFFFFFF);
+        } else if (g.parryCd > 0) {
+            G.Ring(x, y, 20, G.A(0xFFFFE27A, 0.25), 1);
+        }
+        if (g.parryFlash > 0) {
+            double a = g.parryFlash / 0.35;
+            G.Ring(x, y, g.ParryRadius() + (1 - a) * 50, G.A(0xFFFFE27A, a), 4);
+            G.Glow(x, y, 90, G.A(0xFFFFE27A, a * 0.7), 160);
+        }
+    }
+
+    public static void Vortex(ArGame g, double sx, double sy) {
+        if (g.vortexT <= 0) { return; }
+        double vx = g.vortexX + sx; double vy = g.vortexY + sy;
+        double p = 1 - g.vortexT / 1.5;
+        G.Glow(vx, vy, 300, G.A(0xFF7B3CFF, 0.6), 90);
+        for (int i = 0; i < 5; i = i + 1) {
+            double rr = 300 - 300 * ((p * 2 + i * 0.2) % 1.0);
+            G.Ring(vx, vy, rr, G.A(0xFFB57BFF, 0.5 * (1 - rr / 300) + 0.1), 2);
+        }
+        for (int i = 0; i < 12; i = i + 1) {
+            double a = ArView.time * 5 + i * Math.PI / 6;
+            double rr = 30 + 40 * ((i * 0.37 + p * 3) % 1.0);
+            G.Circle(vx + Math.Cos(a) * rr, vy + Math.Sin(a) * rr, 3, 0xFFE0C8FF);
+        }
+        G.Circle(vx, vy, 18 + 8 * p, 0xFF05030A);
+        G.Ring(vx, vy, 18 + 8 * p, 0xFFB57BFF, 2.5);
+    }
+
+    public static void Enemy(Enemy e, double sx, double sy) {
+        double x = e.x + sx; double y = e.y + sy;
+        int col = ArData.EnemyColor(e.kind);
+        bool fl = e.flash > 0;
+        int body = fl ? 0xFFFFFFFF : col;
+        int dark = G.Lerp(col, 0xFF000000, 0.55);
+        if (e.alpha < 1) {
+            body = G.A(body, e.alpha); dark = G.A(dark, e.alpha);
+            if (e.kind == 8 && e.state == 2) {
+                double p = 1 - e.alpha;
+                G.Ring(e.tx + sx, e.ty + sy, e.r + 30 * (1 - p), G.A(col, p), 2);
+                G.Glow(e.tx + sx, e.ty + sy, e.r * 1.5, G.A(col, 0.4 * p), 120);
+            }
+        }
+        G.Glow(x, y, e.r * 2.2, G.A(col, 0.35 * e.alpha), 90);
+        G.Circle(x + 4, y + 6, e.r, G.A(0x60000000, e.alpha));
+        double t = ArView.time;
+        if (e.kind == 0) {
+            ArDraw.Dart(x, y, e.r + 1, e.ang, 0.35, dark);
+            ArDraw.Dart(x, y, e.r - 2, e.ang, 0.3, body);
+            G.Circle(x + Math.Cos(e.ang) * 4, y + Math.Sin(e.ang) * 4, 2.5, 0xFF2A0008);
+        } else if (e.kind == 1) {
+            if (e.state == 1) {
+                double p = 1 - e.t / (e.dummy ? 0.9 : 0.6);
+                G.Ring(x, y, e.r + 22 * (1 - p), G.A(ArDraw.Pink, 0.4 + 0.6 * p), 2);
+                G.Line(x, y, x + Math.Cos(e.ang) * 60, y + Math.Sin(e.ang) * 60, G.A(ArDraw.Pink, 0.35 * p), 2);
+            }
+            ArDraw.Ngon(x, y, e.r + 2, 4, e.spin * 1.5, dark);
+            ArDraw.Ngon(x, y, e.r - 1, 4, e.spin * 1.5, body);
+            G.Circle(x, y, 5, fl ? 0xFFFFFFFF : 0xFF2A0840);
+            G.Circle(x + Math.Cos(e.ang) * 2, y + Math.Sin(e.ang) * 2, 2.5, ArDraw.Pink);
+        } else if (e.kind == 2) {
+            if (e.state == 1) {
+                bool on = ((int)(t * 16)) % 2 == 0;
+                double p = 1 - e.t / 0.75;
+                G.Line(x, y, x + e.tx * 420, y + e.ty * 420, G.A(0xFFFF5A3D, on ? 0.5 : 0.25), e.r * 1.6 * p + 2);
+                G.Line(x, y, x + e.tx * 420, y + e.ty * 420, G.A(0xFFFFC08A, 0.7), 1.5);
+            }
+            double sc = e.state == 1 ? 1 + 0.08 * Math.Sin(t * 40) : 1;
+            ArDraw.Ngon(x, y, (e.r + 2) * sc, 6, e.ang, dark);
+            ArDraw.Ngon(x, y, (e.r - 3) * sc, 6, e.ang, body);
+            ArDraw.Ngon(x, y, e.r * 0.45, 6, e.ang, fl ? 0xFFFFFFFF : dark);
+            G.Rect(x + Math.Cos(e.ang) * e.r * 0.6 - 3, y + Math.Sin(e.ang) * e.r * 0.6 - 3, 6, 6, 0xFFFFE0B0);
+            if (e.stun > 0) { ArView.Stars(x, y - e.r - 6); }
+        } else if (e.kind == 3 || e.kind == 4) {
+            double wob = 1 + 0.06 * Math.Sin(e.spin * 8);
+            ArDraw.Ngon(x, y, (e.r + 2) * wob, 5, e.spin, dark);
+            ArDraw.Ngon(x, y, (e.r - 1) * wob, 5, e.spin, body);
+            if (e.kind == 3) { G.Line(x - e.r * 0.5, y, x + e.r * 0.5, y, dark, 2); }
+            G.Circle(x, y, e.r * 0.25, fl ? 0xFFFFFFFF : 0xFF0A3020);
+        } else if (e.kind == 9) {
+            bool lit = e.state == 1 && ((int)(t * 18)) % 2 == 0;
+            if (e.state == 1) { G.Ring(x, y, 92, G.A(0xFFFF7A2E, 0.25 + 0.4 * (1 - e.t / 0.7)), 2); }
+            G.Circle(x, y, e.r + 2, dark);
+            G.Circle(x, y, e.r - 1, lit ? 0xFFFFF0C0 : body);
+            for (int s = 0; s < 6; s = s + 1) {
+                double a = e.spin * 2 + s * Math.PI / 3;
+                G.Line(x + Math.Cos(a) * (e.r - 2), y + Math.Sin(a) * (e.r - 2), x + Math.Cos(a) * (e.r + 5), y + Math.Sin(a) * (e.r + 5), body, 2.5);
+            }
+            G.Circle(x, y, 4, 0xFF3A1000);
+        } else if (e.kind == 10) {
+            ArDraw.Ngon(x, y, e.r + 2, 8, e.ang, dark);
+            ArDraw.Ngon(x, y, e.r - 2, 8, e.ang, body);
+            G.Arc(x, y, e.r + 4, e.r + 10, (int)(e.ang * 180 / Math.PI) - 65, (int)(e.ang * 180 / Math.PI) + 65, fl ? 0xFFFFFFFF : 0xFFBFD8FF);
+            G.Circle(x, y, 5, 0xFF0A1830);
+        } else {
+            ArView.Boss(e, x, y, col, body, dark, fl);
+        }
+        if (!ArData.IsBoss(e.kind) && e.hp < e.maxHp && e.kind != 4 && !e.dummy) {
+            double w = e.r * 2;
+            G.Rect(x - w / 2, y - e.r - 9, w, 3, 0x90000000);
+            G.Rect(x - w / 2, y - e.r - 9, w * Math.Max(0, e.hp / e.maxHp), 3, col);
+        }
+    }
+
+    static void Boss(Enemy e, double x, double y, int col, int body, int dark, bool fl) {
+        bool warn = e.state == 1;
+        double p = warn ? Math.Max(0, Math.Min(1, 1 - e.t / 0.7)) : 0;
+        double t = ArView.time;
+        G.Glow(x, y, e.r * 3, G.A(col, (0.35 + 0.3 * p) * e.alpha), 110);
+        if (e.kind == 5) {
+            ArDraw.Ngon(x, y, e.r + 6, 8, e.ang, dark);
+            ArDraw.NgonStroke(x, y, e.r + 6, 8, e.ang, G.A(col, e.alpha), 2);
+            for (int i = 0; i < 4; i = i + 1) {
+                double a = -e.ang * 1.6 + i * Math.PI / 2;
+                ArDraw.Dart(x + Math.Cos(a) * (e.r + 12), y + Math.Sin(a) * (e.r + 12), 9, a, 0.3, body);
+            }
+            ArDraw.Ngon(x, y, e.r * 0.62, 6, -e.ang, fl ? 0xFFFFFFFF : 0xFF3A0A20);
+            G.Circle(x, y, e.r * 0.34, warn ? G.Lerp(col, 0xFFFFFFFF, p) : col);
+            G.Circle(x, y, e.r * 0.14, 0xFFFFE0EC);
+        } else if (e.kind == 6) {
+            if (warn && e.pattern == 1) { G.Ring(x, y, 60 + 200 * p, G.A(0xFF9FE8FF, 0.6 * p), 3); }
+            if (warn && e.pattern == 2) { G.Line(x, y, x + e.tx * 500, y + e.ty * 500, G.A(0xFF9FE8FF, 0.5), e.r * p + 2); }
+            ArDraw.Ngon(x, y, e.r + 4, 6, e.ang, dark);
+            ArDraw.Ngon(x, y, e.r - 4, 6, e.ang, G.Lerp(body, 0xFF2A4A6A, 0.35));
+            for (int i = 0; i < 6; i = i + 1) {
+                double a = e.ang + i * Math.PI / 3;
+                ArDraw.Dart(x + Math.Cos(a) * (e.r - 6), y + Math.Sin(a) * (e.r - 6), 13, a, 0.2, fl ? 0xFFFFFFFF : 0xFFDFF8FF);
+            }
+            ArDraw.Ngon(x, y, e.r * 0.4, 6, -e.ang, warn ? G.Lerp(0xFF2A4A6A, 0xFFFFFFFF, p) : 0xFF2A4A6A);
+            G.Circle(x + Math.Cos(e.ang) * 10, y + Math.Sin(e.ang) * 10, 6, 0xFFFFFFFF);
+        } else if (e.kind == 7) {
+            for (int i = 0; i < 8; i = i + 1) {
+                double a = e.ang + i * Math.PI / 4;
+                double wob = Math.Sin(t * 3 + i) * 6;
+                G.Circle(x + Math.Cos(a) * (e.r + wob), y + Math.Sin(a) * (e.r + wob), 12, dark);
+                G.Circle(x + Math.Cos(a) * (e.r + wob), y + Math.Sin(a) * (e.r + wob), 8, body);
+            }
+            G.Circle(x, y, e.r, dark);
+            G.Circle(x, y, e.r - 6, G.Lerp(body, 0xFF0A2A08, 0.45));
+            for (int i = 0; i < 3; i = i + 1) {
+                double a = t * 1.5 + i * 2.1;
+                G.Circle(x + Math.Cos(a) * e.r * 0.4, y + Math.Sin(a) * e.r * 0.4, 7, warn ? G.Lerp(body, 0xFFFFFFFF, p) : body);
+            }
+            G.Circle(x, y, e.r * 0.22, fl ? 0xFFFFFFFF : 0xFFE8FFB0);
+        } else {
+            G.Ring(x, y, e.r + 14, G.A(col, 0.5 * e.alpha), 2);
+            for (int i = 0; i < 3; i = i + 1) {
+                double a = e.ang + i * Math.PI * 2 / 3;
+                ArDraw.Dart(x + Math.Cos(a) * (e.r + 14), y + Math.Sin(a) * (e.r + 14), 8, a + Math.PI / 2, 0.3, body);
+            }
+            G.Circle(x, y, e.r, dark);
+            G.Circle(x, y, e.r * 0.78, G.A(0xFF1A1206, e.alpha));
+            double look = Math.Sin(t * 0.7) * 6;
+            G.Circle(x + look, y, e.r * 0.5, body);
+            G.Circle(x + look, y, e.r * 0.22, G.A(0xFF1A1206, e.alpha));
+            G.Circle(x + look - 4, y - 4, e.r * 0.08, G.A(0xFFFFFFFF, e.alpha));
+        }
+        if (warn) { G.Ring(x, y, e.r + 30 * (1 - p), G.A(0xFFFFFFFF, p), 2); }
+    }
+
+    static void Stars(double x, double y) {
+        for (int i = 0; i < 3; i = i + 1) {
+            double a = ArView.time * 6 + i * 2.1;
+            G.Circle(x + Math.Cos(a) * 12, y + Math.Sin(a) * 4, 2.5, 0xFFFFE27A);
+        }
+    }
+
+    // 整个战场（不含 HUD）
+    public static void World(ArGame g) {
+        double sx = g.fx.shakeX * ArView.shakeMul; double sy = g.fx.shakeY * ArView.shakeMul;
+        ArView.Floor(g, sx, sy, true);
+        ArView.Zones(g, sx, sy);
+        ArView.Vortex(g, sx, sy);
+        ArView.Hazards(g, sx, sy);
+        ArView.Portals(g, sx, sy);
+        ArView.Obstacles(g, sx, sy);
+        for (int i = 0; i < g.enemies.Count; i = i + 1) { ArView.Enemy(g.enemies[i], sx, sy); }
+        ArView.Bullets(g, sx, sy);
+        ArView.Player(g, sx, sy);
+        g.fx.Draw();
+        if (g.slowT > 0) {
+            double a = Math.Min(1, g.slowT * 2) * 0.25;
+            G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, G.A(0xFF5030A0, a));
+        }
+        if (g.hurtFlash > 0) {
+            double a = g.hurtFlash / 0.35;
+            G.VGrad(-G.ox, -G.oy, G.stageW, 90, G.A(0xFFFF2040, 0.35 * a), 0);
+            G.VGrad(-G.ox, G.H + G.oy - 90, G.stageW, 90, 0, G.A(0xFFFF2040, 0.35 * a));
+        }
+        if (g.hp > 0 && g.hp < g.maxHp * 0.25) {
+            double a = 0.15 + 0.12 * Math.Sin(ArView.time * 6);
+            G.VGrad(-G.ox, G.H + G.oy - 120, G.stageW, 120, 0, G.A(0xFFFF2040, a));
+        }
+        g.fx.DrawFlash();
+    }
+
+    public static string Clock(double t) {
+        int s = (int)t;
+        int m = s / 60; s = s % 60;
+        return Convert.ToString(m) + ":" + (s < 10 ? "0" : "") + Convert.ToString(s);
+    }
+
+    public static void Hud(ArGame g) {
+        G.VGrad(-G.ox, -G.oy, G.stageW, 84 + G.oy, 0xFF0C111C, 0xFF080B12);
+        G.Rect(-G.ox, 82, G.stageW, 1.5, 0xFF1E2A42);
+        CharDef cd = ArData.chars[g.ch];
+        // 头像
+        G.Circle(40, 42, 24, 0xFF121A2A);
+        G.Ring(40, 42, 24, cd.color, 2);
+        G.TextC(40, 42, Kit.Txt.First(cd.name), cd.color, 20, true);
+        G.TextL(76, 22, "生命", ArDraw.Dim, 13, true);
+        ArDraw.Bar(112, 15, 230, 15, g.hp / g.maxHp, g.hp < g.maxHp * 0.3 ? 0xFFFF4D5E : ArDraw.Mint, 0xFF1A2232);
+        if (g.shield > 0) { G.Rect(112, 15, 230 * Math.Min(1, g.shield / g.maxHp), 4, 0xFFBFFFE0); }
+        G.TextL(350, 22, Convert.ToString((int)Math.Ceiling(g.hp)) + "/" + Convert.ToString((int)g.maxHp), ArDraw.Ink, 14, true);
+        G.TextL(76, 48, "耐力", ArDraw.Dim, 13, true);
+        ArDraw.Bar(112, 42, 230, 10, g.stamina / 100, g.stamina >= (g.ch == 1 ? 18 : 30) ? ArDraw.Cyan : 0xFF2C6C80, 0xFF1A2232);
+        G.TextL(76, 71, "格挡", ArDraw.Dim, 13, true);
+        double pc = g.parryCd > 0 ? 1 - g.parryCd / 0.55 : 1;
+        ArDraw.Bar(112, 66, 110, 7, pc, pc >= 1 ? ArDraw.Gold : 0xFF6E5C24, 0xFF1A2232);
+        G.TextL(232, 71, "完美 " + Convert.ToString(g.perfects), G.A(ArDraw.Gold, 0.9), 13, true);
+        // 技能
+        double rx = 450; double ry = 42;
+        bool full = g.skill >= 100;
+        G.Glow(rx, ry, 40, G.A(cd.color, full ? 0.6 + 0.3 * Math.Sin(ArView.time * 8) : 0.2), 120);
+        G.Ring(rx, ry, 26, 0xFF22283C, 6);
+        int deg = (int)(360 * g.skill / 100);
+        if (deg > 0) { G.Arc(rx, ry, 23, 29, -90, -90 + deg, full ? 0xFFFFFFFF : cd.color); }
+        ArDraw.SkillIcon(g.ch, rx, ry, 12, full ? 0xFFFFFFFF : cd.color);
+        G.TextL(486, 32, cd.skill, full ? 0xFFFFFFFF : ArDraw.Dim, 15, true);
+        G.TextL(486, 55, full ? "就绪 · 按 Q 释放" : Convert.ToString((int)g.skill) + "%", full ? cd.color : ArDraw.Dim, 13, false);
+        // 武器
+        WeaponDef wd = ArData.weapons[g.weapon];
+        G.RRect(600, 20, 130, 44, 4, 0xFF111827);
+        ArDraw.WeaponIcon(g.weapon, 624, 42, 11, wd.color);
+        G.TextL(644, 34, wd.name, ArDraw.Ink, 13, true);
+        G.TextL(644, 53, ArData.maps[g.map].name, ArDraw.Dim, 12, false);
+        // 波次
+        string wt = g.tutorial ? "教学" : (g.lastWave > 0 ? "第 " + Convert.ToString(g.wave) + " / " + Convert.ToString(g.lastWave) + " 波" : "第 " + Convert.ToString(g.wave) + " 波");
+        G.TextC(840, 28, wt, ArDraw.Ink, 24, true);
+        string sub = g.tutorial ? "跟着提示操作" : (g.bossWave ? "首领波" : "剩余敌人 " + Convert.ToString(g.Remaining()));
+        G.TextC(840, 60, sub, g.bossWave ? ArDraw.Pink : ArDraw.Dim, 13, true);
+        G.TextR(1240, 28, Convert.ToString(g.score), ArDraw.Ink, 26, true);
+        G.TextR(1240, 60, (g.mode == ArGame.MDaily ? "每日 · " : (g.mode == ArGame.MEndless ? "无尽 · " : "")) + ArView.Clock(g.time), ArDraw.Dim, 13, false);
+        if (g.combo >= 2) {
+            double a = Math.Min(1, g.comboT / 0.6);
+            int mult = 1 + g.combo / 10;
+            G.TextR(1080, 30, Convert.ToString(g.combo) + " 连击", G.A(ArDraw.Gold, a), 22, true);
+            G.TextR(1080, 58, "倍率 ×" + Convert.ToString(mult), G.A(0xFFFFB86B, a), 13, true);
+            G.Rect(1080 - 100 * (g.comboT / 2.2), 68, 100 * (g.comboT / 2.2), 3, G.A(ArDraw.Gold, a));
+        }
+        // 已获强化
+        double cx = ArGame.AX + 10;
+        for (int i = 0; i < ArData.ups.Count; i = i + 1) {
+            if (g.lv[i] == 0) { continue; }
+            UpDef d = ArData.ups[i];
+            G.RRect(cx, ArGame.AY + ArGame.AH - 34, 44, 26, 4, 0xB00C111C);
+            G.Rect(cx, ArGame.AY + ArGame.AH - 34, 44, 2, ArData.rarityColors[d.rarity]);
+            ArDraw.Icon(i, cx + 13, ArGame.AY + ArGame.AH - 21, 8, ArData.tagColors[d.tag]);
+            G.TextL(cx + 26, ArGame.AY + ArGame.AH - 21, Convert.ToString(g.lv[i]), ArDraw.Ink, 12, true);
+            cx = cx + 48;
+        }
+        // 共鸣
+        double ry2 = ArGame.AY + 12;
+        for (int t = 0; t < 5; t = t + 1) {
+            if (!g.Reso(t)) { continue; }
+            G.RRect(ArGame.AX + 10, ry2, 150, 22, 4, 0xC00C111C);
+            G.Rect(ArGame.AX + 10, ry2, 3, 22, ArData.tagColors[t]);
+            G.TextL(ArGame.AX + 20, ry2 + 11, "共鸣 · " + ArData.tagNames[t], ArData.tagColors[t], 12, true);
+            ry2 = ry2 + 26;
+        }
+        if (g.boss != null) { ArView.BossBar(g); }
+    }
+
+    static void BossBar(ArGame g) {
+        Enemy b = g.boss;
+        double w = 560; double x = G.W / 2 - w / 2; double y = ArGame.AY + 14;
+        G.RRect(x - 10, y - 6, w + 20, 34, 4, 0xC0080B12);
+        int col = ArData.EnemyColor(b.kind);
+        G.TextL(x, y + 6, ArData.bossNames[b.kind - 5], col, 14, true);
+        ArDraw.Bar(x + 80, y + 1, w - 80, 12, b.hp / b.maxHp, col, 0xFF2A1020);
+        if (b.hp < b.maxHp * 0.5) { G.TextR(x + w, y + 22, "狂暴", G.A(col, 0.7 + 0.3 * Math.Sin(ArView.time * 10)), 12, true); }
+    }
+
+    public static void Banner(ArGame g) {
+        double t = 2.6 - g.waveBanner;
+        double a = t < 0.25 ? t / 0.25 : (g.waveBanner < 0.5 ? g.waveBanner / 0.5 : 1);
+        double cy = 250;
+        double w = 620 * Ease.OutCubic(t / 0.3);
+        G.Rect(G.W / 2 - w / 2, cy - 46, w, 92, G.A(0xD0080B12, a));
+        int col = g.bossWave ? ArData.EnemyColor(5 + g.bossId) : ArData.maps[g.map].accent;
+        G.Rect(G.W / 2 - w / 2, cy - 46, w, 2, G.A(col, a));
+        G.Rect(G.W / 2 - w / 2, cy + 44, w, 2, G.A(col, a));
+        string title = g.bossWave ? "警告 · " + ArData.bossNames[g.bossId] + "降临" : "第 " + Convert.ToString(g.wave) + " 波";
+        G.TextC(G.W / 2, cy - 12, title, G.A(0xFFFFFFFF, a), 34, true);
+        string tip = g.bossWave ? ArData.bossTitles[g.bossId] : ArView.WaveTip(g);
+        G.TextC(G.W / 2, cy + 26, tip, G.A(col, a), 16, false);
+    }
+
+    static string WaveTip(ArGame g) {
+        int w = g.wave;
+        if (w == 1) { return "WASD 移动 · 按住左键射击 · 空格冲刺"; }
+        if (w == 2) { return "棱射手登场：光球命中前按右键 / E 完美格挡，把它反射回去"; }
+        if (w == 3) { return "裂殖体死后会分裂成两只幼体"; }
+        if (w == 4) { return "壁垒亮出红线后会直线冲锋：侧身闪开，或格挡把它震晕"; }
+        if (w == 6) { return "爆裂体贴身会自爆，也会炸伤旁边的敌人 —— 引它进敌群"; }
+        if (w == 8) { return "盾卫正面挡子弹：绕到侧面，或用反射弹 / 棱光矛破盾"; }
+        if (g.map == 1 && w == 7) { return "冰面上加速和刹车都很慢，冲刺能帮你脱身"; }
+        if (g.map == 2 && w == 7) { return "毒池持续掉血，别被敌人逼进去"; }
+        if (g.map == 3 && w == 7) { return "中央立柱会定时放出雷束：看箭头判断旋转方向"; }
+        return "连击越高倍率越高 · 技能满了按 Q";
+    }
+}

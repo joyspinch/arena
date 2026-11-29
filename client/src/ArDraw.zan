@@ -1,0 +1,302 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Kit;
+
+namespace Arena;
+
+// 霓虹钢面 UI 与几何图形原语（全部程序化）。
+public class ArDraw {
+    public const int Bg = 0xFF080B12;
+    public const int Steel = 0xFF151C2B;
+    public const int Steel2 = 0xFF0D121D;
+    public const int Edge = 0xFF2C3A55;
+    public const int Cyan = 0xFF38E1FF;
+    public const int Gold = 0xFFFFD34D;
+    public const int Pink = 0xFFFF4D8D;
+    public const int Violet = 0xFFB57BFF;
+    public const int Mint = 0xFF5BF0A0;
+    public const int Ink = 0xFFE8F1FF;
+    public const int Dim = 0xFF8394B5;
+
+    static double[] vx = new double[16];
+    static double[] vy = new double[16];
+
+    // 凸多边形扫描线填充（物理像素行），顶点为逻辑坐标
+    public static void FillPoly(double[] xs, double[] ys, int n, int col) {
+        double minY = 1e9; double maxY = -1e9;
+        for (int i = 0; i < n; i = i + 1) {
+            ArDraw.vx[i] = G.tx + xs[i] * G.k;
+            ArDraw.vy[i] = G.ty + ys[i] * G.k;
+            if (ArDraw.vy[i] < minY) { minY = ArDraw.vy[i]; }
+            if (ArDraw.vy[i] > maxY) { maxY = ArDraw.vy[i]; }
+        }
+        int y0 = (int)Math.Ceiling(minY - 0.5);
+        int y1 = (int)Math.Floor(maxY - 0.5);
+        for (int y = y0; y <= y1; y = y + 1) {
+            double sy = y + 0.5;
+            double lo = 1e9; double hi = -1e9;
+            for (int i = 0; i < n; i = i + 1) {
+                int j = i + 1 == n ? 0 : i + 1;
+                double ay = ArDraw.vy[i]; double by = ArDraw.vy[j];
+                if ((sy >= ay && sy < by) || (sy >= by && sy < ay)) {
+                    double x = ArDraw.vx[i] + (sy - ay) / (by - ay) * (ArDraw.vx[j] - ArDraw.vx[i]);
+                    if (x < lo) { lo = x; }
+                    if (x > hi) { hi = x; }
+                }
+            }
+            if (hi > lo) {
+                int a = (int)Math.Floor(lo + 0.5);
+                int b = (int)Math.Floor(hi + 0.5);
+                if (b > a) { G.c.FillRect(a, y, b - a, 1, col); }
+            }
+        }
+    }
+
+    static double[] tx = new double[16];
+    static double[] ty = new double[16];
+    // 正多边形（可拉伸：sx 沿朝向方向缩放）
+    public static void Ngon(double cx, double cy, double r, int n, double ang, int col) {
+        for (int i = 0; i < n; i = i + 1) {
+            double a = ang + i * Math.PI * 2 / n;
+            ArDraw.tx[i] = cx + Math.Cos(a) * r; ArDraw.ty[i] = cy + Math.Sin(a) * r;
+        }
+        ArDraw.FillPoly(ArDraw.tx, ArDraw.ty, n, col);
+    }
+    public static void NgonStroke(double cx, double cy, double r, int n, double ang, int col, double t) {
+        for (int i = 0; i < n; i = i + 1) {
+            double a0 = ang + i * Math.PI * 2 / n;
+            double a1 = ang + (i + 1) * Math.PI * 2 / n;
+            G.Line(cx + Math.Cos(a0) * r, cy + Math.Sin(a0) * r, cx + Math.Cos(a1) * r, cy + Math.Sin(a1) * r, col, t);
+        }
+    }
+    // 箭头三角（尖端朝 ang）
+    public static void Dart(double cx, double cy, double r, double ang, double tail, int col) {
+        ArDraw.tx[0] = cx + Math.Cos(ang) * r * 1.35; ArDraw.ty[0] = cy + Math.Sin(ang) * r * 1.35;
+        ArDraw.tx[1] = cx + Math.Cos(ang + 2.45) * r; ArDraw.ty[1] = cy + Math.Sin(ang + 2.45) * r;
+        ArDraw.tx[2] = cx + Math.Cos(ang + Math.PI) * r * tail; ArDraw.ty[2] = cy + Math.Sin(ang + Math.PI) * r * tail;
+        ArDraw.tx[3] = cx + Math.Cos(ang - 2.45) * r; ArDraw.ty[3] = cy + Math.Sin(ang - 2.45) * r;
+        ArDraw.FillPoly(ArDraw.tx, ArDraw.ty, 4, col);
+    }
+
+    // 钢面板：斜切角 + 霓虹描边
+    public static void Panel(double x, double y, double w, double h, int accent) {
+        double c = 14;
+        G.Shadow(x, y + 6, w, h, 6, 22, 0xB0000000);
+        ArDraw.tx[0] = x + c; ArDraw.ty[0] = y;
+        ArDraw.tx[1] = x + w; ArDraw.ty[1] = y;
+        ArDraw.tx[2] = x + w; ArDraw.ty[2] = y + h - c;
+        ArDraw.tx[3] = x + w - c; ArDraw.ty[3] = y + h;
+        ArDraw.tx[4] = x; ArDraw.ty[4] = y + h;
+        ArDraw.tx[5] = x; ArDraw.ty[5] = y + c;
+        ArDraw.FillPoly(ArDraw.tx, ArDraw.ty, 6, 0xF20F1522);
+        G.VGrad(x + 2, y + 2, w - 4, Math.Min(60, h / 3), 0x30FFFFFF, 0x00FFFFFF);
+        for (int i = 0; i < 6; i = i + 1) {
+            int j = (i + 1) % 6;
+            G.Line(ArDraw.tx[i], ArDraw.ty[i], ArDraw.tx[j], ArDraw.ty[j], G.A(accent, 0.55), 1.5);
+        }
+        G.Rect(x + c + 6, y - 1, 70, 3, accent);
+        G.Rect(x + w - c - 40, y + h - 2, 34, 3, G.A(accent, 0.7));
+    }
+
+    public static bool Button(double x, double y, double w, double h, string label, int accent, bool primary, double size) {
+        bool hov = Ui.Hit(x, y, w, h);
+        double c = 10;
+        int fill = primary ? G.Lerp(accent, 0xFF000000, hov ? 0.35 : 0.55) : (hov ? 0xFF1E2840 : 0xFF141B2B);
+        ArDraw.tx[0] = x + c; ArDraw.ty[0] = y;
+        ArDraw.tx[1] = x + w; ArDraw.ty[1] = y;
+        ArDraw.tx[2] = x + w; ArDraw.ty[2] = y + h - c;
+        ArDraw.tx[3] = x + w - c; ArDraw.ty[3] = y + h;
+        ArDraw.tx[4] = x; ArDraw.ty[4] = y + h;
+        ArDraw.tx[5] = x; ArDraw.ty[5] = y + c;
+        if (hov) { G.Glow(x + w / 2, y + h / 2, w * 0.6, G.A(accent, 0.5), 60); }
+        ArDraw.FillPoly(ArDraw.tx, ArDraw.ty, 6, fill);
+        int edge = hov ? accent : G.A(accent, primary ? 0.9 : 0.5);
+        for (int i = 0; i < 6; i = i + 1) {
+            int j = (i + 1) % 6;
+            G.Line(ArDraw.tx[i], ArDraw.ty[i], ArDraw.tx[j], ArDraw.ty[j], edge, hov ? 2 : 1.4);
+        }
+        if (hov) { G.Rect(x + 4, y + h / 2 - 7, 3, 14, accent); }
+        G.TextC(x + w / 2, y + h / 2, label, primary || hov ? 0xFFFFFFFF : Ink, size, true);
+        if (hov && Ui.clicked) { Ui.clicked = false; ArAudio.Button(); return true; }
+        return false;
+    }
+
+    public static void Bar(double x, double y, double w, double h, double frac, int col, int back) {
+        G.Rect(x, y, w, h, back);
+        double f = Math.Max(0, Math.Min(1, frac));
+        if (f > 0) {
+            G.Rect(x, y, w * f, h, col);
+            G.Rect(x, y, w * f, Math.Max(1, h * 0.35), G.Lerp(col, 0xFFFFFFFF, 0.35));
+        }
+        for (double s = x + 20; s < x + w - 2; s = s + 20) { G.Rect(s, y, 1.5, h, 0x60000000); }
+        G.RStroke(x - 1, y - 1, w + 2, h + 2, 1, 0x50FFFFFF, 1);
+    }
+
+    // 强化图标（程序化，按 ArData.ups 序号）
+    public static void Icon(int id, double cx, double cy, double s, int col) {
+        int c2 = G.A(col, 0.35);
+        if (id == 0) {
+            for (int i = 0; i < 3; i = i + 1) { G.Line(cx - s, cy - s * 0.5 + i * s * 0.5, cx + s * 0.1, cy - s * 0.5 + i * s * 0.5, col, s * 0.12); }
+            G.Circle(cx + s * 0.55, cy, s * 0.3, col);
+        } else if (id == 1) {
+            ArDraw.Ngon(cx, cy, s * 0.9, 4, -Math.PI / 2, c2);
+            ArDraw.Ngon(cx, cy, s * 0.5, 4, -Math.PI / 2, col);
+        } else if (id == 2) {
+            for (int i = -2; i <= 2; i = i + 1) {
+                double a = -Math.PI / 2 + i * 0.32;
+                G.Line(cx, cy + s * 0.7, cx + Math.Cos(a) * s, cy + s * 0.7 + Math.Sin(a) * s * 1.3, col, s * 0.1);
+                G.Circle(cx + Math.Cos(a) * s, cy + s * 0.7 + Math.Sin(a) * s * 1.3, s * 0.14, col);
+            }
+        } else if (id == 3) {
+            ArDraw.NgonStroke(cx - s * 0.3, cy, s * 0.45, 6, 0, c2, s * 0.08);
+            ArDraw.NgonStroke(cx + s * 0.4, cy, s * 0.45, 6, 0, c2, s * 0.08);
+            G.Line(cx - s, cy, cx + s * 0.7, cy, col, s * 0.16);
+            ArDraw.Dart(cx + s * 0.9, cy, s * 0.25, 0, 0.4, col);
+        } else if (id == 4) {
+            G.Arc(cx, cy + s * 0.2, s * 0.65, s * 0.95, 200, 340, col);
+            G.Circle(cx, cy + s * 0.25, s * 0.3, c2);
+        } else if (id == 5) {
+            G.Line(cx - s, cy - s * 0.7, cx, cy + s * 0.5, c2, s * 0.12);
+            G.Line(cx, cy + s * 0.5, cx + s, cy - s * 0.8, col, s * 0.18);
+            G.Arc(cx, cy + s * 0.5, s * 0.25, s * 0.45, 0, 180, col);
+        } else if (id == 6) {
+            G.Arc(cx, cy, s * 0.7, s * 0.95, 200, 340, c2);
+            G.Rect(cx - s * 0.15, cy - s * 0.45, s * 0.3, s * 1.0, col);
+            G.Rect(cx - s * 0.5, cy - s * 0.1, s * 1.0, s * 0.3, col);
+        } else if (id == 7) {
+            G.Ring(cx + s * 0.2, cy, s * 0.8, c2, s * 0.1);
+            G.Ring(cx + s * 0.2, cy, s * 0.5, col, s * 0.1);
+            G.Line(cx - s, cy, cx - s * 0.1, cy, col, s * 0.16);
+        } else if (id == 8) {
+            ArDraw.Dart(cx - s * 0.3, cy, s * 0.5, 0, 0.2, c2);
+            ArDraw.Dart(cx + s * 0.35, cy, s * 0.5, 0, 0.2, col);
+        } else if (id == 9) {
+            G.Circle(cx - s * 0.5, cy, s * 0.35, G.A(col, 0.2));
+            G.Circle(cx - s * 0.1, cy, s * 0.4, G.A(col, 0.45));
+            G.Circle(cx + s * 0.35, cy, s * 0.45, col);
+        } else if (id == 10) {
+            for (int i = 0; i < 18; i = i + 1) {
+                double a = i * 0.55; double rr = s * (0.15 + i * 0.05);
+                G.Circle(cx + Math.Cos(a) * rr, cy + Math.Sin(a) * rr, s * 0.09, i % 2 == 0 ? col : c2);
+            }
+        } else if (id == 11) {
+            G.Ring(cx, cy, s * 0.35, col, s * 0.12);
+            G.Ring(cx, cy, s * 0.65, G.A(col, 0.6), s * 0.1);
+            G.Ring(cx, cy, s * 0.95, c2, s * 0.08);
+        } else if (id == 12) {
+            ArDraw.Ngon(cx, cy + s * 0.2, s * 0.6, 4, 0, col);
+            G.Circle(cx, cy - s * 0.55, s * 0.2, col);
+        } else if (id == 13) {
+            G.Rect(cx - s * 0.25, cy - s * 0.8, s * 0.5, s * 1.6, col);
+            G.Rect(cx - s * 0.8, cy - s * 0.25, s * 1.6, s * 0.5, col);
+        } else if (id == 14) {
+            ArDraw.NgonStroke(cx, cy, s * 0.9, 6, Math.PI / 6, col, s * 0.14);
+            ArDraw.Ngon(cx, cy, s * 0.45, 6, Math.PI / 6, c2);
+        } else if (id == 15) {
+            G.Circle(cx - s * 0.35, cy, s * 0.4, col);
+            G.Circle(cx + s * 0.4, cy, s * 0.4, col);
+            G.Line(cx - s, cy - s * 0.7, cx + s, cy - s * 0.7, c2, s * 0.1);
+        } else if (id == 16) {
+            G.Ring(cx, cy, s * 0.85, col, s * 0.12);
+            G.Line(cx, cy, cx, cy - s * 0.6, col, s * 0.12);
+            G.Line(cx, cy, cx + s * 0.45, cy + s * 0.2, col, s * 0.12);
+        } else if (id == 17) {
+            for (int i = 0; i < 8; i = i + 1) {
+                double a = i * Math.PI / 4;
+                G.Line(cx + Math.Cos(a) * s * 0.3, cy + Math.Sin(a) * s * 0.3, cx + Math.Cos(a) * s, cy + Math.Sin(a) * s, i % 2 == 0 ? col : c2, s * 0.14);
+            }
+            G.Circle(cx, cy, s * 0.3, col);
+        } else if (id == 18) {
+            ArDraw.Ngon(cx, cy + s * 0.1, s * 0.75, 4, Math.PI / 2, col);
+            G.Ring(cx, cy, s * 1.0, c2, s * 0.1);
+        } else if (id == 19) {
+            ArDraw.Ngon(cx, cy, s * 0.95, 4, 0, c2);
+            ArDraw.Ngon(cx, cy, s * 0.5, 4, 0, col);
+            G.Circle(cx, cy, s * 0.15, 0xFFFFFFFF);
+        } else {
+            G.Ring(cx + s * 0.2, cy, s * 0.6, c2, s * 0.1);
+            ArDraw.Dart(cx, cy, s * 0.6, 0, 0.3, col);
+            G.Line(cx - s, cy, cx - s * 0.4, cy, col, s * 0.12);
+        }
+    }
+
+    public static void WeaponIcon(int w, double cx, double cy, double s, int col) {
+        if (w == 0) {
+            G.Rect(cx - s, cy - s * 0.25, s * 1.6, s * 0.5, col);
+            G.Rect(cx - s * 0.6, cy + s * 0.2, s * 0.35, s * 0.6, col);
+            G.Circle(cx + s * 0.9, cy, s * 0.2, 0xFFFFFFFF);
+        } else if (w == 1) {
+            for (int i = -2; i <= 2; i = i + 1) { G.Line(cx - s * 0.6, cy, cx + s, cy + i * s * 0.3, col, s * 0.12); }
+            G.Rect(cx - s, cy - s * 0.3, s * 0.5, s * 0.6, col);
+        } else if (w == 2) {
+            G.Line(cx - s, cy + s * 0.6, cx + s, cy - s * 0.6, col, s * 0.2);
+            ArDraw.Dart(cx + s * 0.9, cy - s * 0.55, s * 0.35, -0.54, 0.3, 0xFFFFFFFF);
+        } else if (w == 3) {
+            ArDraw.Dart(cx - s * 0.4, cy - s * 0.4, s * 0.45, -0.4, 0.4, col);
+            ArDraw.Dart(cx + s * 0.4, cy + s * 0.2, s * 0.45, -0.4, 0.4, col);
+            ArDraw.Dart(cx - s * 0.2, cy + s * 0.6, s * 0.35, -0.4, 0.4, G.A(col, 0.6));
+        } else {
+            G.Line(cx - s, cy - s * 0.6, cx - s * 0.1, cy, col, s * 0.16);
+            G.Line(cx - s * 0.1, cy, cx + s * 0.2, cy - s * 0.3, col, s * 0.16);
+            G.Line(cx + s * 0.2, cy - s * 0.3, cx + s, cy + s * 0.6, col, s * 0.16);
+        }
+    }
+
+    public static void SkillIcon(int ch, double cx, double cy, double s, int col) {
+        if (ch == 0) { ArDraw.Icon(10, cx, cy, s, col); }
+        else if (ch == 1) { ArDraw.Dart(cx + s * 0.2, cy, s * 0.8, -0.6, 0.2, col); G.Line(cx - s, cy + s * 0.6, cx - s * 0.2, cy + s * 0.1, G.A(col, 0.5), s * 0.2); }
+        else if (ch == 2) { ArDraw.NgonStroke(cx, cy, s, 6, 0, col, s * 0.18); ArDraw.Ngon(cx, cy, s * 0.4, 6, 0, col); }
+        else { ArDraw.Ngon(cx - s * 0.6, cy, s * 0.4, 3, 0, col); ArDraw.Ngon(cx + s * 0.6, cy, s * 0.4, 3, Math.PI, col); G.Circle(cx, cy, s * 0.3, G.A(col, 0.6)); }
+    }
+
+    public static void Lock(double cx, double cy, double s, int col) {
+        G.Ring(cx, cy - s * 0.35, s * 0.45, col, s * 0.16);
+        G.RRect(cx - s * 0.7, cy - s * 0.2, s * 1.4, s * 1.0, s * 0.15, col);
+        G.Circle(cx, cy + s * 0.25, s * 0.15, 0xFF0D121D);
+    }
+
+    // 角色立绘（大号）
+    public static void Hero(int ch, double cx, double cy, double s, double t) {
+        CharDef cd = ArData.chars[ch];
+        int col = cd.color; int dark = G.Lerp(col, 0xFF000000, 0.55);
+        G.Glow(cx, cy, s * 2.6, G.A(col, 0.45), 110);
+        double a = -Math.PI / 2 + Math.Sin(t * 1.3) * 0.4;
+        if (ch == 2) { ArDraw.Ngon(cx, cy, s * 1.15, 6, a, dark); ArDraw.Ngon(cx, cy, s * 0.95, 6, a, col); }
+        else if (ch == 1) { ArDraw.Ngon(cx, cy, s * 1.1, 4, a + Math.PI / 4, dark); ArDraw.Ngon(cx, cy, s * 0.9, 4, a + Math.PI / 4, col); }
+        else if (ch == 3) {
+            G.Circle(cx, cy, s, dark); G.Circle(cx, cy, s * 0.82, col);
+            for (int k = 0; k < 2; k = k + 1) { double b = t * 2 + k * Math.PI; ArDraw.Ngon(cx + Math.Cos(b) * s * 1.7, cy + Math.Sin(b) * s * 1.7, s * 0.3, 3, b * 2, col); }
+        }
+        else { G.Circle(cx, cy, s, dark); G.Circle(cx, cy, s * 0.83, col); }
+        G.Circle(cx - s * 0.25, cy - s * 0.3, s * 0.3, 0x70FFFFFF);
+        ArDraw.Dart(cx + Math.Cos(a) * s * 0.45, cy + Math.Sin(a) * s * 0.45, s * 0.5, a, 0.25, 0xFFF4FDFF);
+        G.Ring(cx, cy, s, G.Lerp(col, 0xFFFFFFFF, 0.5), Math.Max(1.5, s * 0.08));
+    }
+
+    // 「新纪录 / 解锁」斜印章
+    public static void Stamp(double cx, double cy, string text, int col, double t) {
+        if (t <= 0) { return; }
+        double sc = t < 0.2 ? 2.4 - 1.4 * Ease.OutCubic(t / 0.2) : 1;
+        double w = G.Measure(text, 22) + 36;
+        if (G.PushBox(cx, cy, w + 20, 70, sc, -12, Math.Min(1, t * 5))) {
+            G.RRect(10, 10, w, 50, 6, G.A(col, 0.18));
+            G.RStroke(10, 10, w, 50, 6, col, 3);
+            G.RStroke(15, 15, w - 10, 40, 4, G.A(col, 0.5), 1.5);
+            G.TextC(10 + w / 2, 35, text, col, 22, true);
+            G.PopBox();
+        }
+    }
+
+    // 左右箭头数值选择器，返回 -1/0/+1
+    public static int Stepper(double x, double y, double w, string label, string value, int accent) {
+        G.RRect(x, y, w, 44, 4, 0xFF111827);
+        G.Rect(x, y, 3, 44, accent);
+        G.TextL(x + 16, y + 22, label, ArDraw.Ink, 16, true);
+        int r = 0;
+        if (ArDraw.Button(x + w - 190, y + 6, 40, 32, "<", accent, false, 14)) { r = -1; }
+        G.TextC(x + w - 105, y + 22, value, 0xFFFFFFFF, 16, true);
+        if (ArDraw.Button(x + w - 60, y + 6, 40, 32, ">", accent, false, 14)) { r = 1; }
+        return r;
+    }
+}

@@ -1,0 +1,344 @@
+using System;
+using System.IO;
+using System.Media;
+using System.Collections.Generic;
+using Kit;
+
+namespace Arena;
+
+// 裂谷竞技的程序化音效与配乐：启动时合成 WAV 到临时目录再加载，零外部素材。
+public class ArAudio {
+    const int Rate = 22050;
+    static bool ok;
+    static bool muted;
+    static AudioClip sShoot;
+    static AudioClip sHit;
+    static AudioClip sKill;
+    static AudioClip sParry;
+    static AudioClip sPerfect;
+    static AudioClip sDash;
+    static AudioClip sHurt;
+    static AudioClip sPickup;
+    static AudioClip sWave;
+    static AudioClip sUpgrade;
+    static AudioClip sRiftOpen;
+    static AudioClip sRiftBoom;
+    static AudioClip sBoss;
+    static AudioClip sOver;
+    static AudioClip sButton;
+    static AudioClip sWin;
+    static AudioClip sAch;
+    public static double sfxVol = 0.8;
+    public static double musicVol = 0.7;
+    static AudioClip sEnemyShot;
+    static AudioClip music;
+    static AudioVoice musicVoice;
+    static KRng rng;
+    static double lastShoot;
+    static double lastHit;
+    public static double now;
+
+    public static void Init(bool startMuted) {
+        ArAudio.muted = startMuted;
+        if (Environment.GetEnvironmentVariable("KIT_MUTE") == "1") { ArAudio.muted = true; return; }
+        if (!Audio.Open()) { return; }
+        ArAudio.rng = new KRng(9137);
+        string dir = Path.Combine(Path.GetTempPath(), "zan-arena-sfx-v3");
+        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        ArAudio.sShoot = ArAudio.Make(dir, "shoot", ArAudio.Zap(1400, 520, 0.07, 0.32));
+        ArAudio.sEnemyShot = ArAudio.Make(dir, "eshot", ArAudio.Zap(520, 260, 0.16, 0.35));
+        ArAudio.sHit = ArAudio.Make(dir, "hit", ArAudio.Noise(0.05, 0.5, 0.45, 60));
+        ArAudio.sKill = ArAudio.Make(dir, "kill", ArAudio.Pop(0.22));
+        ArAudio.sParry = ArAudio.Make(dir, "parry", ArAudio.Zap(900, 1300, 0.09, 0.3));
+        ArAudio.sPerfect = ArAudio.Make(dir, "perfect", ArAudio.Clang(0.55));
+        ArAudio.sDash = ArAudio.Make(dir, "dash", ArAudio.Whoosh(0.18));
+        ArAudio.sHurt = ArAudio.Make(dir, "hurt", ArAudio.Zap(260, 90, 0.22, 0.6));
+        ArAudio.sPickup = ArAudio.Make(dir, "pickup", ArAudio.Arp(new double[] { 880, 1174.7, 1760 }, 0.05, 0.3));
+        ArAudio.sWave = ArAudio.Make(dir, "wave", ArAudio.Arp(new double[] { 220, 329.6, 440, 659.3 }, 0.09, 0.4));
+        ArAudio.sUpgrade = ArAudio.Make(dir, "upgrade", ArAudio.Arp(new double[] { 523.3, 659.3, 784, 1046.5, 1318.5 }, 0.06, 0.35));
+        ArAudio.sRiftOpen = ArAudio.Make(dir, "riftopen", ArAudio.Zap(80, 600, 0.9, 0.5));
+        ArAudio.sRiftBoom = ArAudio.Make(dir, "riftboom", ArAudio.Boom(1.1));
+        ArAudio.sBoss = ArAudio.Make(dir, "boss", ArAudio.Horn(1.4));
+        ArAudio.sOver = ArAudio.Make(dir, "over", ArAudio.Arp(new double[] { 440, 349.2, 293.7, 220, 146.8 }, 0.16, 0.45));
+        ArAudio.sButton = ArAudio.Make(dir, "button", ArAudio.Zap(1200, 1600, 0.04, 0.25));
+        ArAudio.sWin = ArAudio.Make(dir, "win", ArAudio.Arp(new double[] { 392, 523.3, 659.3, 784, 1046.5, 1318.5, 1568 }, 0.08, 0.4));
+        ArAudio.sAch = ArAudio.Make(dir, "ach", ArAudio.Arp(new double[] { 1046.5, 1318.5, 1568, 2093 }, 0.05, 0.3));
+        ArAudio.music = ArAudio.Make(dir, "music", ArAudio.Music());
+        ArAudio.ok = true;
+        if (ArAudio.muted) { Audio.SetVolume(0.0); }
+        ArAudio.musicVoice = ArAudio.music.PlayLooping(0.40 * ArAudio.musicVol);
+    }
+
+    static AudioClip Make(string dir, string name, float[] pcm) {
+        string path = Path.Combine(dir, name + ".wav");
+        File.WriteAllBytes(path, ArAudio.Wav(pcm));
+        return AudioClip.LoadWav(path);
+    }
+    static void P(AudioClip c, double gain) {
+        if (!ArAudio.ok || c == null || !c.IsValid()) { return; }
+        c.Play(gain * ArAudio.sfxVol, 0);
+    }
+    public static void Shoot() { if (ArAudio.now - ArAudio.lastShoot < 0.06) { return; } ArAudio.lastShoot = ArAudio.now; ArAudio.P(ArAudio.sShoot, 0.22); }
+    public static void EnemyShot() { ArAudio.P(ArAudio.sEnemyShot, 0.35); }
+    public static void Hit() { if (ArAudio.now - ArAudio.lastHit < 0.04) { return; } ArAudio.lastHit = ArAudio.now; ArAudio.P(ArAudio.sHit, 0.35); }
+    public static void Kill() { ArAudio.P(ArAudio.sKill, 0.5); }
+    public static void Parry() { ArAudio.P(ArAudio.sParry, 0.4); }
+    public static void Perfect() { ArAudio.P(ArAudio.sPerfect, 0.7); }
+    public static void Dash() { ArAudio.P(ArAudio.sDash, 0.45); }
+    public static void Hurt() { ArAudio.P(ArAudio.sHurt, 0.6); }
+    public static void Pickup() { ArAudio.P(ArAudio.sPickup, 0.45); }
+    public static void Wave() { ArAudio.P(ArAudio.sWave, 0.55); }
+    public static void Upgrade() { ArAudio.P(ArAudio.sUpgrade, 0.5); }
+    public static void RiftOpen() { ArAudio.P(ArAudio.sRiftOpen, 0.6); }
+    public static void RiftBoom() { ArAudio.P(ArAudio.sRiftBoom, 0.85); }
+    public static void Boss() { ArAudio.P(ArAudio.sBoss, 0.7); }
+    public static void Over() { ArAudio.P(ArAudio.sOver, 0.6); }
+    public static void Button() { ArAudio.P(ArAudio.sButton, 0.4); }
+    public static void Win() { ArAudio.P(ArAudio.sWin, 0.6); }
+    public static void Ach() { ArAudio.P(ArAudio.sAch, 0.5); }
+    public static void SetVolumes(int music, int sfx) {
+        ArAudio.musicVol = music / 10.0; ArAudio.sfxVol = sfx / 10.0;
+        if (ArAudio.musicVoice != null) { ArAudio.musicVoice.SetGain(0.40 * ArAudio.musicVol); }
+    }
+    public static bool Muted() { return ArAudio.muted; }
+    public static bool ToggleMute() {
+        ArAudio.muted = !ArAudio.muted;
+        if (ArAudio.ok) { Audio.SetVolume(ArAudio.muted ? 0.0 : 1.0); }
+        return ArAudio.muted;
+    }
+
+    // ---------- 合成 ----------
+    static float[] Buf(double sec) { return new float[(int)(sec * Rate)]; }
+
+    // 频率滑移的方波/正弦混合“激光”
+    static float[] Zap(double f0, double f1, double sec, double amp) {
+        float[] b = ArAudio.Buf(sec);
+        double ph = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double u = t / sec;
+            double f = f0 + (f1 - f0) * u;
+            ph = ph + f / Rate;
+            double s = Math.Sin(2 * Math.PI * ph);
+            double sq = s > 0 ? 1.0 : -1.0;
+            double env = (1 - u) * (1 - u) * Math.Min(1, t / 0.003);
+            b[i] = (float)((s * 0.6 + sq * 0.25) * env * amp);
+        }
+        return b;
+    }
+    static float[] Noise(double sec, double amp, double tone, double decay) {
+        float[] b = ArAudio.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double n = ArAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * tone;
+            b[i] = (float)(lp * Math.Exp(-t * decay) * amp * 1.6);
+        }
+        return b;
+    }
+    static float[] Pop(double sec) {
+        float[] b = ArAudio.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double f = 420 * Math.Exp(-t * 18) + 70;
+            double body = Math.Sin(2 * Math.PI * f * t) * Math.Exp(-t * 16);
+            double n = ArAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * 0.3;
+            b[i] = (float)(ArAudio.Tanh((body + lp * Math.Exp(-t * 25) * 0.9) * 1.8) * 0.7);
+        }
+        return b;
+    }
+    // 金属铿锵：多个不协和正弦 + 噪声瞬态
+    static float[] Clang(double sec) {
+        float[] b = ArAudio.Buf(sec);
+        double[] fs = new double[] { 1240, 1873, 2511, 3320, 620 };
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double s = 0;
+            for (int k = 0; k < fs.Length; k = k + 1) { s = s + Math.Sin(2 * Math.PI * fs[k] * t) * Math.Exp(-t * (6 + k * 3)); }
+            double n = (ArAudio.rng.Unit() * 2 - 1) * Math.Exp(-t * 80);
+            b[i] = (float)((s * 0.22 + n * 0.5) * 0.8);
+        }
+        return b;
+    }
+    static float[] Whoosh(double sec) {
+        float[] b = ArAudio.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double u = t / sec;
+            double n = ArAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * (0.05 + 0.4 * u);
+            double env = Math.Sin(Math.PI * u);
+            b[i] = (float)(lp * env * 1.4);
+        }
+        return b;
+    }
+    static float[] Arp(double[] fs, double step, double amp) {
+        double sec = step * fs.Length + 0.35;
+        float[] b = ArAudio.Buf(sec);
+        for (int k = 0; k < fs.Length; k = k + 1) {
+            int off = (int)(k * step * Rate);
+            for (int i = 0; off + i < b.Length; i = i + 1) {
+                double t = (double)i / Rate;
+                double s = Math.Sin(2 * Math.PI * fs[k] * t);
+                double sq = s > 0 ? 0.3 : -0.3;
+                b[off + i] = b[off + i] + (float)((s * 0.6 + sq) * Math.Exp(-t * 9) * amp * Math.Min(1, t / 0.004));
+            }
+        }
+        return b;
+    }
+    static float[] Boom(double sec) {
+        float[] b = ArAudio.Buf(sec);
+        double lp = 0; double lp2 = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double n = ArAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * (0.05 + 0.3 * Math.Exp(-t * 10));
+            lp2 = lp2 + (lp - lp2) * 0.3;
+            double sub = Math.Sin(2 * Math.PI * (70 * Math.Exp(-t * 3) + 28) * t) * Math.Exp(-t * 4);
+            b[i] = (float)(ArAudio.Tanh((lp2 * 3.0 * Math.Exp(-t * 3.5) + sub) * 1.5) * 0.85);
+        }
+        return b;
+    }
+    static float[] Horn(double sec) {
+        float[] b = ArAudio.Buf(sec);
+        double p1 = 0; double p2 = 0; double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double f = 55 + 3 * Math.Sin(t * 30);
+            p1 = p1 + f / Rate; p2 = p2 + f * 1.498 / Rate;
+            double saw = (p1 - Math.Floor(p1)) * 2 - 1 + ((p2 - Math.Floor(p2)) * 2 - 1) * 0.7;
+            lp = lp + (saw - lp) * 0.08;
+            double env = Math.Min(1, t / 0.15) * Math.Min(1, (sec - t) / 0.5);
+            b[i] = (float)(lp * env * 0.9);
+        }
+        return b;
+    }
+
+    // 配乐：118 BPM 暗色合成器循环（A 小调低音琶音 + 底鼓 + 镲 + 铺底）
+    static float[] Music() {
+        double bpm = 118;
+        double beat = 60.0 / bpm;
+        int bars = 8;
+        double sec = bars * 4 * beat;
+        float[] b = ArAudio.Buf(sec);
+        // 和弦根音：Am F C G Am F E E
+        double[] roots = new double[] { 55.0, 43.65, 65.41, 49.0, 55.0, 43.65, 41.2, 41.2 };
+        int[] arp = new int[] { 0, 12, 7, 12, 3, 12, 7, 15 };
+        double sixteenth = beat / 4;
+        for (int bar = 0; bar < bars; bar = bar + 1) {
+            double t0 = bar * 4 * beat;
+            for (int s = 0; s < 16; s = s + 1) {
+                double f = roots[bar] * Math.Pow(2, arp[s % 8] / 12.0);
+                if (bar == 6 || bar == 7) { if (arp[s % 8] == 3 || arp[s % 8] == 15) { f = f * Math.Pow(2, 1 / 12.0); } }
+                ArAudio.Mix(b, ArAudio.Saw(f * 2, sixteenth * 0.95, 0.20), t0 + s * sixteenth);
+            }
+            for (int k = 0; k < 4; k = k + 1) { ArAudio.Mix(b, ArAudio.Kick(), t0 + k * beat); }
+            for (int k = 0; k < 8; k = k + 1) { ArAudio.Mix(b, ArAudio.Hat(k % 2 == 1 ? 0.12 : 0.05), t0 + k * beat / 2); }
+            ArAudio.Mix(b, ArAudio.Pad(roots[bar] * 4, 4 * beat), t0);
+            if (bar % 2 == 1) { ArAudio.Mix(b, ArAudio.Snare(), t0 + 3 * beat); }
+        }
+        int fade = Rate / 40;
+        for (int i = 0; i < fade; i = i + 1) {
+            double g = (double)i / fade;
+            b[i] = (float)(b[i] * g);
+            b[b.Length - 1 - i] = (float)(b[b.Length - 1 - i] * g);
+        }
+        return b;
+    }
+    static float[] Saw(double f, double sec, double amp) {
+        float[] b = ArAudio.Buf(sec);
+        double ph = 0; double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            ph = ph + f / Rate;
+            double saw = (ph - Math.Floor(ph)) * 2 - 1;
+            double cut = 0.04 + 0.25 * Math.Exp(-t * 30);
+            lp = lp + (saw - lp) * cut;
+            b[i] = (float)(lp * amp * Math.Exp(-t * 6));
+        }
+        return b;
+    }
+    static float[] Kick() {
+        float[] b = ArAudio.Buf(0.3);
+        double ph = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            ph = ph + (45 + 110 * Math.Exp(-t * 35)) / Rate;
+            b[i] = (float)(Math.Sin(2 * Math.PI * ph) * Math.Exp(-t * 9) * 0.55);
+        }
+        return b;
+    }
+    static float[] Hat(double amp) {
+        float[] b = ArAudio.Buf(0.06);
+        double prev = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double n = ArAudio.rng.Unit() * 2 - 1;
+            double hp = n - prev; prev = n;
+            b[i] = (float)(hp * Math.Exp(-t * 60) * amp);
+        }
+        return b;
+    }
+    static float[] Snare() {
+        float[] b = ArAudio.Buf(0.2);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double n = ArAudio.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * 0.5;
+            b[i] = (float)((lp * 0.35 + Math.Sin(2 * Math.PI * 190 * t) * 0.2) * Math.Exp(-t * 18));
+        }
+        return b;
+    }
+    static float[] Pad(double f, double sec) {
+        float[] b = ArAudio.Buf(sec);
+        double p1 = 0; double p2 = 0; double p3 = 0; double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            p1 = p1 + f / Rate; p2 = p2 + f * 1.006 / Rate; p3 = p3 + f * 1.4983 / Rate;
+            double s = (p1 - Math.Floor(p1)) + (p2 - Math.Floor(p2)) + (p3 - Math.Floor(p3)) * 0.6 - 1.3;
+            lp = lp + (s - lp) * 0.03;
+            double env = Math.Min(1, t / 0.4) * Math.Min(1, (sec - t) / 0.4);
+            b[i] = (float)(lp * env * 0.10);
+        }
+        return b;
+    }
+    static void Mix(float[] dst, float[] src, double at) {
+        int off = (int)(at * Rate);
+        for (int i = 0; i < src.Length; i = i + 1) {
+            int j = off + i;
+            if (j >= dst.Length) { j = j - dst.Length; }
+            if (j < 0 || j >= dst.Length) { continue; }
+            dst[j] = dst[j] + src[i];
+        }
+    }
+    static double Tanh(double x) {
+        if (x > 9) { return 1; }
+        if (x < -9) { return -1; }
+        double e = Math.Exp(2 * x);
+        return (e - 1) / (e + 1);
+    }
+    static byte[] Wav(float[] pcm) {
+        int n = pcm.Length;
+        byte[] d = new byte[44 + n * 2];
+        ArAudio.Str(d, 0, "RIFF"); ArAudio.I32(d, 4, 36 + n * 2); ArAudio.Str(d, 8, "WAVE"); ArAudio.Str(d, 12, "fmt ");
+        ArAudio.I32(d, 16, 16); ArAudio.I16(d, 20, 1); ArAudio.I16(d, 22, 1); ArAudio.I32(d, 24, Rate);
+        ArAudio.I32(d, 28, Rate * 2); ArAudio.I16(d, 32, 2); ArAudio.I16(d, 34, 16); ArAudio.Str(d, 36, "data"); ArAudio.I32(d, 40, n * 2);
+        for (int i = 0; i < n; i = i + 1) {
+            double v = pcm[i];
+            if (v > 1) { v = 1; }
+            if (v < -1) { v = -1; }
+            int s = (int)(v * 32000);
+            d[44 + i * 2] = (byte)(s & 255);
+            d[45 + i * 2] = (byte)((s >> 8) & 255);
+        }
+        return d;
+    }
+    static void Str(byte[] d, int at, string s) { for (int i = 0; i < 4; i = i + 1) { d[at + i] = (byte)s[i]; } }
+    static void I32(byte[] d, int at, int v) { d[at] = (byte)(v & 255); d[at + 1] = (byte)((v >> 8) & 255); d[at + 2] = (byte)((v >> 16) & 255); d[at + 3] = (byte)((v >> 24) & 255); }
+    static void I16(byte[] d, int at, int v) { d[at] = (byte)(v & 255); d[at + 1] = (byte)((v >> 8) & 255); }
+}

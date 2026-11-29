@@ -1,0 +1,1137 @@
+using System;
+using System.Collections.Generic;
+using Gui;
+using Game.Foundation.Gui;
+using Kit;
+using Arena;
+
+public class ArApp : IGuiHostLoop {
+    const int SMenu = 0; const int SSelect = 1; const int SArmory = 2; const int SAch = 3; const int SBoard = 4; const int SSettings = 5; const int SPlay = 6;
+    int screen; double fade = 1;
+    bool paused;
+    double time;
+    ArGame g;
+    ArMeta meta;
+    ArBot bot;
+    bool[] keys;
+    bool mouseL; bool clicked; bool rclick;
+    bool parryPressed; bool dashPressed; bool skillPressed;
+    double mx; double my;
+    bool demo;
+    public bool stopped;
+    public bool headless;
+    bool quit;
+    string toast; double toastT;
+    string tour; int tourStep; double tourWait;
+    int smokeFrames; int frames;
+
+    // 选择
+    int selMode; int selChar; int selWeapon; int selMap;
+    // 弹窗：1 重置确认 2 重置再确认 3 退出确认 4 放弃本局
+    int confirm;
+    bool showControls;
+    // 教学
+    int tutStep; double tutT; double tutX; double tutY;
+    // 结算
+    bool resultSaved; int runEarned; int lvBefore; int xpBefore; int boardRank = -1; bool newBest; List<int> runAch; double resultT;
+    // 成就提示
+    List<int> achQueue; double achT;
+
+    public void Start(GuiHost h) { this.Init(); }
+
+    public void Init() {
+        if (Environment.GetEnvironmentVariable("KIT_GPU") != "1") { Canvas.SetBackend(0); }
+        ArData.Init();
+        bool auto = ArApp.Has("ARENA_TOUR") || ArApp.Has("ARENA_SMOKE") || ArApp.Has("ARENA_DEMO");
+        this.meta = new ArMeta(auto ? "profile-auto" : "profile");
+        this.tour = Environment.GetEnvironmentVariable("ARENA_TOUR");
+        if (this.tour != null && this.tour != "") { this.meta.ResetAll(); }
+        ArAudio.Init(this.meta.GetInt("mute", 0) == 1);
+        ArAudio.SetVolumes(this.meta.MusicVol(), this.meta.SfxVol());
+        ArView.shakeMul = this.meta.Shake() / 2.0;
+        this.g = new ArGame();
+        this.keys = new bool[512];
+        this.achQueue = new List<int>();
+        this.runAch = new List<int>();
+        this.bot = new ArBot(2, 99);
+        this.demo = Environment.GetEnvironmentVariable("ARENA_DEMO") == "1";
+        if (this.demo) { this.meta.SetInt("tutorial", 1); this.StartRun(ArGame.MCampaign, 0, 0, 0, 1); }
+        string smoke = Environment.GetEnvironmentVariable("ARENA_SMOKE");
+        if (smoke != null && smoke != "") { this.smokeFrames = Convert.ToInt32(smoke); this.demo = true; this.StartRun(ArGame.MCampaign, 0, 0, 0, 1); }
+    }
+    static bool Has(string k) { string v = Environment.GetEnvironmentVariable(k); return v != null && v != ""; }
+
+    void Go(int s) { this.screen = s; this.fade = 0; this.confirm = 0; this.showControls = false; }
+
+    // ---------------- 开局与收尾 ----------------
+    void StartRun(int mode, int ch, int weapon, int map, int startWave) {
+        this.g.difficulty = this.meta.Diff();
+        this.g.perkHp = this.meta.Perk(0);
+        this.g.rerollBase = 1 + this.meta.Perk(1);
+        this.g.perkStart = this.meta.Perk(3);
+        this.g.dailyMod = -1;
+        int seed = (int)(DateTime.GetCurrentUnixMilliseconds() % 1000000) + 17;
+        if (mode == ArGame.MDaily) {
+            int d = ArMeta.Today();
+            seed = d;
+            ch = ArMeta.DChar(d); weapon = ArMeta.DWpn(d); map = ArMeta.DMap(d);
+            this.g.dailyMod = ArMeta.DMod(d);
+            this.g.perkStart = 0; this.g.perkHp = 0; this.g.difficulty = 1;
+        }
+        this.g.unlockedWeapons = new List<int>();
+        for (int i = 0; i < ArData.weapons.Count; i = i + 1) { if (this.meta.WeaponOpen(i)) { this.g.unlockedWeapons.Add(i); } }
+        this.g.NewRun(mode, ch, weapon, map, seed, startWave);
+        this.screen = SPlay; this.fade = 0;
+        this.paused = false; this.confirm = 0;
+        this.resultSaved = false; this.runAch.Clear(); this.boardRank = -1; this.newBest = false;
+        this.tutStep = 0; this.tutT = 0;
+        if (mode == ArGame.MTutorial) { this.tutX = this.g.px + 300; this.tutY = this.g.py - 110; }
+        this.Checkpoint();
+    }
+
+    void Checkpoint() {
+        if (this.g.mode == ArGame.MTutorial || this.demo) { return; }
+        this.meta.Set("cp", this.g.Snapshot());
+        this.meta.Save();
+    }
+
+    void Continue() {
+        string cp = this.meta.Get("cp", "");
+        if (cp == "") { return; }
+        this.g.unlockedWeapons = new List<int>();
+        for (int i = 0; i < ArData.weapons.Count; i = i + 1) { if (this.meta.WeaponOpen(i)) { this.g.unlockedWeapons.Add(i); } }
+        this.g.rerollBase = 1 + this.meta.Perk(1);
+        if (!this.g.Restore(cp)) { this.meta.Remove("cp"); this.Toast("存档损坏，无法继续"); return; }
+        this.screen = SPlay; this.fade = 0; this.paused = false;
+        this.resultSaved = false; this.runAch.Clear(); this.boardRank = -1;
+        this.Toast("已从第 " + Convert.ToString(this.g.wave) + " 波开头继续");
+    }
+
+    // 波次清空时把已得裂晶存进档（防异常退出丢失）
+    void Bank() {
+        if (this.demo || this.g.mode == ArGame.MTutorial) { return; }
+        int e = this.g.Earned(this.meta.Perk(2));
+        if (e > this.g.banked) { this.meta.Earn(e - this.g.banked); this.g.banked = e; }
+    }
+
+    void Finish() {
+        this.resultSaved = true;
+        this.resultT = 0;
+        ArMeta m = this.meta;
+        this.lvBefore = m.Level(); this.xpBefore = m.Xp();
+        int before = this.g.banked;
+        this.Bank();
+        this.runEarned = this.g.Earned(m.Perk(2));
+        if (this.demo) { return; }
+        m.Remove("cp");
+        m.Add("runs", 1);
+        m.Add("kills", this.g.kills);
+        m.Add("perfects", this.g.perfects);
+        m.Add("reflectKills", this.g.reflectKills);
+        m.Add("skills", this.g.skillsUsed);
+        m.Add("bomberKills", this.g.bomberKills);
+        m.Add("noHitWaves", this.g.noHitWaves);
+        m.Max("bestCombo", this.g.bestCombo);
+        m.Max("epicRun", this.g.epics);
+        if (this.g.ResoCount() > 0) { m.SetInt("resonance", 1); }
+        for (int i = 0; i < 4; i = i + 1) { if (this.g.bossKilled[i] > 0) { m.Add("boss" + Convert.ToString(i), 1); } }
+        string mk = Convert.ToString(this.g.map);
+        if (this.g.mode == ArGame.MCampaign) {
+            if (this.g.wave > m.GetInt("bestWave" + mk, 0)) { this.newBest = true; }
+            m.Max("bestWave" + mk, this.g.won ? 20 : this.g.wave - 1);
+            m.Max("bestScore" + mk, this.g.score);
+            if (this.g.won) {
+                m.Add("wins", 1);
+                m.SetInt("winMap" + mk, 1);
+                m.SetInt("winChar" + Convert.ToString(this.g.ch), 1);
+            }
+        } else if (this.g.mode == ArGame.MEndless) {
+            m.Max("endlessWave", this.g.wave);
+            this.boardRank = m.AddBoard(this.g.score, this.g.wave, this.g.ch, this.g.map, ArMeta.Today());
+            this.newBest = this.boardRank == 0;
+        } else if (this.g.mode == ArGame.MDaily) {
+            m.Add("dailies", 1);
+            string dk = "daily" + Convert.ToString(ArMeta.Today());
+            if (this.g.score > m.GetInt(dk, 0)) { this.newBest = true; m.SetInt(dk, this.g.score); }
+            string hist = m.Get("dailyHist", "");
+            string entry = Convert.ToString(ArMeta.Today()) + ":" + Convert.ToString(m.GetInt(dk, 0));
+            List<string> parts = hist == "" ? new List<string>() : hist.Split(';');
+            List<string> keep = new List<string>();
+            keep.Add(entry);
+            for (int i = 0; i < parts.Count && keep.Count < 7; i = i + 1) { if (!parts[i].StartsWith(Convert.ToString(ArMeta.Today()))) { keep.Add(parts[i]); } }
+            string nh = "";
+            for (int i = 0; i < keep.Count; i = i + 1) { nh = nh + (i > 0 ? ";" : "") + keep[i]; }
+            m.Set("dailyHist", nh);
+        }
+        int n0 = m.newAch.Count;
+        m.CheckAch();
+        for (int i = n0; i < m.newAch.Count; i = i + 1) { this.runAch.Add(m.newAch[i]); }
+        m.Save();
+    }
+
+    // ---------------- 输入 ----------------
+    public void Event(GuiHost h, int kind, int code) {
+        if (kind == 2 && code == 0) { this.clicked = true; this.mouseL = true; }
+        if (kind == 3 && code == 0) { this.mouseL = false; }
+        if (kind == 2 && code == 1) { this.rclick = true; this.parryPressed = true; }
+        if (kind == 4) {
+            bool was = code >= 0 && code < 512 && this.keys[code];
+            if (code >= 0 && code < 512) { this.keys[code] = true; }
+            if (was) { return; }
+            this.Key(code);
+        }
+        if (kind == 5 && code >= 0 && code < 512) { this.keys[code] = false; }
+        if (kind == 9) { for (int i = 0; i < 512; i = i + 1) { this.keys[i] = false; } this.mouseL = false; }
+    }
+
+    void Key(int code) {
+        if (code == 77) { ArAudio.ToggleMute(); this.meta.SetInt("mute", ArAudio.Muted() ? 1 : 0); this.meta.Save(); this.Toast(ArAudio.Muted() ? "声音：关" : "声音：开"); return; }
+        if (code == 27) { this.Escape(); return; }
+        if (this.confirm != 0) { return; }
+        if (this.screen == SPlay) {
+            if (code == 80) { this.Escape(); }
+            if (code == 69) { this.parryPressed = true; }
+            if (code == 32 || code == 70 || code == 75) { this.dashPressed = true; }
+            if (code == 81) { this.skillPressed = true; }
+            if (this.g.phase == ArGame.PUpgrade && code >= 49 && code <= 51) { this.g.Choose(code - 49); this.Checkpoint(); }
+            if (this.g.phase == ArGame.PUpgrade && code == 82) { this.g.Reroll(); }
+            if (this.g.phase == ArGame.POver && (code == 13 || code == 82) && this.resultT > 1) { this.Again(); }
+        } else if (this.screen == SMenu) {
+            if (code == 13) { this.MenuStart(); }
+        } else if (this.screen == SSelect && code == 13) { this.BeginSelected(); }
+    }
+
+    // Esc：弹窗→关闭；局内→暂停/继续；子界面→返回主菜单；主菜单→退出确认
+    void Escape() {
+        if (this.confirm != 0) { this.confirm = 0; return; }
+        if (this.showControls) { this.showControls = false; return; }
+        if (this.screen == SPlay) {
+            if (this.g.phase == ArGame.POver) { if (this.resultT > 0.8) { this.Go(SMenu); } return; }
+            if (this.g.phase == ArGame.PUpgrade) { return; }
+            this.paused = !this.paused;
+            return;
+        }
+        if (this.screen == SMenu) { this.confirm = 3; return; }
+        this.Go(SMenu);
+    }
+
+    public void FixedUpdate(GuiHost h, int dt) { }
+    bool K(int c) { return this.keys[c]; }
+
+    public void Update(GuiHost h, int dms) {
+        double dt = Math.Min(0.04, Math.Max(0.001, dms / 1000.0));
+        this.mx = G.MouseX(h.MouseX()); this.my = G.MouseY(h.MouseY());
+        this.Step(h, dt);
+        if (this.stopped) { h.RequestStop(); }
+    }
+
+    // h 可为 null（无头冒烟 / 巡演）
+    public void Step(GuiHost h, double dt) {
+        if (this.smokeFrames > 0) { dt = 1.0 / 60.0; }
+        this.time = this.time + dt;
+        ArView.time = this.time;
+        ArAudio.now = this.time;
+        if (this.fade < 1) { this.fade = Math.Min(1, this.fade + dt * 4); }
+        if (this.toastT > 0) { this.toastT = this.toastT - dt; }
+        this.UpdateAchToasts(dt);
+        if (this.quit) { this.stopped = true; return; }
+        if (this.tour != null && this.tour != "") { this.Tour(dt); }
+        if (this.screen == SPlay) {
+            if (h != null && !h.WindowActive() && this.g.phase == ArGame.PPlay && !this.demo) { this.paused = true; }
+            if (!this.paused && this.confirm == 0) {
+                int wave0 = this.g.wave; int phase0 = this.g.phase;
+                this.FeedInput(dt);
+                this.g.Update(dt);
+                if (this.g.mode == ArGame.MTutorial) { this.TutorialTick(dt); }
+                if (phase0 == ArGame.PPlay && this.g.phase != ArGame.PPlay) { this.Bank(); }
+                if (this.g.phase == ArGame.POver && !this.resultSaved) { this.Finish(); }
+                if (this.g.phase == ArGame.POver) { this.resultT = this.resultT + dt; }
+                if (this.g.phase == ArGame.PUpgrade && this.demo && this.g.offerT > 1.2 && (this.tour == null || this.tour == "")) { this.g.Choose(this.bot.Pick(this.g)); }
+                if (this.g.phase == ArGame.POver && this.demo && this.resultT > 3 && this.smokeFrames == 0 && (this.tour == null || this.tour == "")) { this.StartRun(ArGame.MCampaign, this.g.ch, 0, (this.g.map + 1) % 4, 1); }
+            }
+        } else {
+            this.g.fx.Update(dt);
+        }
+        this.parryPressed = false; this.dashPressed = false; this.skillPressed = false;
+        if (this.smokeFrames > 0) {
+            this.frames = this.frames + 1;
+            if (this.frames >= this.smokeFrames) {
+                Console.WriteLine("arena_SMOKE_OK frames=" + Convert.ToString(this.frames) + " wave=" + Convert.ToString(this.g.wave) + " kills=" + Convert.ToString(this.g.kills) + " hp=" + Convert.ToString((int)this.g.hp) + " phase=" + Convert.ToString(this.g.phase) + " map=" + Convert.ToString(this.g.map) + " t=" + Convert.ToString((int)this.g.time) + " dmgTaken=" + Convert.ToString((int)this.g.dmgTaken) + " perfects=" + Convert.ToString(this.g.perfects));
+                this.stopped = true;
+            }
+        }
+    }
+
+    void UpdateAchToasts(double dt) {
+        while (this.meta.newAch.Count > 0) { this.achQueue.Add(this.meta.newAch[0]); this.meta.newAch.RemoveAt(0); }
+        if (this.achQueue.Count == 0) { return; }
+        if (this.achT == 0) { ArAudio.Ach(); }
+        this.achT = this.achT + dt;
+        if (this.achT > 3.2) { this.achQueue.RemoveAt(0); this.achT = 0; }
+    }
+
+    void FeedInput(double dt) {
+        ArGame g = this.g;
+        if (this.demo) { this.bot.Drive(g, dt); return; }
+        double ix = 0; double iy = 0;
+        if (this.K(65) || this.K(37)) { ix = ix - 1; }
+        if (this.K(68) || this.K(39)) { ix = ix + 1; }
+        if (this.K(87) || this.K(38)) { iy = iy - 1; }
+        if (this.K(83) || this.K(40)) { iy = iy + 1; }
+        g.inMoveX = ix; g.inMoveY = iy;
+        g.inAimX = this.mx; g.inAimY = this.my;
+        g.inFire = this.mouseL && g.phase == ArGame.PPlay;
+        g.inParry = this.parryPressed; g.inDash = this.dashPressed; g.inSkill = this.skillPressed;
+    }
+
+    // ---------------- 教学 ----------------
+    void TutorialTick(double dt) {
+        ArGame g = this.g;
+        this.tutT = this.tutT + dt;
+        if (this.tutStep == 0) {
+            if (g.Dist(g.px, g.py, this.tutX, this.tutY) < 36) { this.TutNext(); }
+        } else if (this.tutStep == 1) {
+            if (this.tutT > 0.2 && this.CountDummies() == 0) { this.TutNext(); }
+        } else if (this.tutStep == 2) {
+            if (g.dashT > 0) { this.TutNext(); }
+        } else if (this.tutStep == 3) {
+            if (g.perfects >= 1) { this.TutNext(); }
+        } else if (this.tutStep == 4) {
+            if (g.skillsUsed >= 1) { this.TutNext(); }
+        }
+    }
+    int CountDummies() { int n = 0; for (int i = 0; i < this.g.enemies.Count; i = i + 1) { if (this.g.enemies[i].dummy) { n = n + 1; } } return n; }
+    void TutNext() {
+        ArGame g = this.g;
+        this.tutStep = this.tutStep + 1;
+        this.tutT = 0;
+        ArAudio.Pickup();
+        g.fx.Text(g.px, g.py - 40, "很好！", ArDraw.Mint, 24);
+        if (this.tutStep == 1) {
+            for (int i = 0; i < 3; i = i + 1) {
+                Enemy e = g.Spawn(0, ArGame.AX + ArGame.AW / 2 - 200 + i * 200, ArGame.AY + 170);
+                e.dummy = true; e.hp = 20; e.maxHp = 20; e.ang = Math.PI / 2;
+            }
+        } else if (this.tutStep == 3) {
+            for (int i = g.enemies.Count - 1; i >= 0; i = i - 1) { g.enemies.RemoveAt(i); }
+            Enemy e = g.Spawn(1, g.px + 40, ArGame.AY + 120);
+            e.dummy = true; e.hp = 9999; e.maxHp = 9999; e.t = 0.6;
+        } else if (this.tutStep == 4) {
+            g.enemies.Clear(); g.bullets.Clear();
+            for (int i = 0; i < 4; i = i + 1) {
+                Enemy e = g.Spawn(0, ArGame.AX + 420 + i * 120, ArGame.AY + 200 + (i % 2) * 60);
+                e.dummy = true; e.hp = 40; e.maxHp = 40;
+            }
+            g.skill = 100;
+        } else if (this.tutStep == 5) {
+            this.meta.SetInt("tutorial", 1);
+            this.meta.Save();
+            g.enemies.Clear(); g.bullets.Clear();
+        }
+    }
+
+    // ================= 渲染 =================
+    public void Render(GuiHost h, Canvas c, double alpha) { this.Frame(c, h.StageWidth(), h.StageHeight()); }
+
+    void Frame(Canvas c, int sw, int sh) {
+        G.Begin(c, sw, sh);
+        Ui.Begin(this.mx, this.my, this.clicked && this.confirm == 0, this.rclick, this.time);
+        bool click = this.clicked;
+        this.clicked = false; this.rclick = false;
+        G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, ArDraw.Bg);
+        if (this.screen == SPlay) { this.DrawPlay(); }
+        else {
+            this.Backdrop();
+            if (this.screen == SMenu) { this.DrawMenu(); }
+            else if (this.screen == SSelect) { this.DrawSelect(); }
+            else if (this.screen == SArmory) { this.DrawArmory(); }
+            else if (this.screen == SAch) { this.DrawAch(); }
+            else if (this.screen == SBoard) { this.DrawBoard(); }
+            else if (this.screen == SSettings) { this.DrawSettings(); }
+        }
+        if (this.showControls) { Ui.Begin(this.mx, this.my, click, false, this.time); this.DrawControls(); }
+        if (this.confirm != 0) { Ui.Begin(this.mx, this.my, click, false, this.time); this.DrawConfirm(); }
+        if (this.fade < 1) { G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, G.A(0xFF05070C, 1 - Ease.OutCubic(this.fade))); }
+        this.DrawAchToast();
+        if (this.toastT > 0) { this.DrawToast(); }
+    }
+
+    // 菜单类界面的动态背景
+    void Backdrop() {
+        int m = this.screen == SSelect ? this.selMap : 0;
+        this.g.px = -1000; this.g.py = -1000;
+        int keepMap = this.g.map;
+        if (this.g.map != m && this.screen == SSelect) { this.g.BuildMap(m); }
+        ArView.Floor(this.g, 0, 0, false);
+        G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, 0xA0080B12);
+        for (int i = 0; i < 10; i = i + 1) {
+            double ph = this.time * (0.05 + i * 0.011) + i * 1.7;
+            double x = 640 + Math.Cos(ph) * (320 + i * 28);
+            double y = 400 + Math.Sin(ph * 1.3) * (190 + i * 8);
+            int kind = i % 5;
+            int k2 = kind == 4 ? 10 : kind;
+            int col = ArData.EnemyColor(k2);
+            G.Glow(x, y, 40, G.A(col, 0.2), 90);
+            if (kind == 0) { ArDraw.Dart(x, y, 14, ph * 3, 0.35, G.A(col, 0.45)); }
+            else if (kind == 1) { ArDraw.Ngon(x, y, 15, 4, ph * 2, G.A(col, 0.45)); }
+            else if (kind == 2) { ArDraw.Ngon(x, y, 22, 6, ph, G.A(col, 0.45)); }
+            else if (kind == 3) { ArDraw.Ngon(x, y, 16, 5, ph, G.A(col, 0.45)); }
+            else { ArDraw.Ngon(x, y, 18, 8, ph, G.A(col, 0.45)); }
+        }
+        this.g.fx.Draw();
+    }
+
+    void Header(string title, string sub) {
+        G.TextL(60, 52, title, 0xFFFFFFFF, 32, true);
+        G.Rect(60, 76, 60, 3, ArDraw.Cyan);
+        G.TextL(134, 77, sub, ArDraw.Dim, 14, false);
+        // 右上：等级与裂晶
+        this.ProfileChip(1220, 40);
+        if (ArDraw.Button(60, 650, 150, 44, "返回 (Esc)", ArDraw.Cyan, false, 16)) { this.Go(SMenu); }
+    }
+
+    void ProfileChip(double rx, double cy) {
+        int lv = this.meta.Level();
+        string s = Convert.ToString(this.meta.Shards());
+        double w = 250;
+        double x = rx - w;
+        G.RRect(x, cy - 22, w, 44, 6, 0xE0101828);
+        G.RStroke(x, cy - 22, w, 44, 6, 0x6038E1FF, 1);
+        G.Circle(x + 24, cy, 15, 0xFF1A2A40);
+        G.TextC(x + 24, cy, Convert.ToString(lv), 0xFFFFFFFF, 15, true);
+        int x0 = ArMeta.XpFor(lv); int x1 = ArMeta.XpFor(lv + 1);
+        double f = (double)(this.meta.Xp() - x0) / Math.Max(1, x1 - x0);
+        G.TextL(x + 46, cy - 8, "等级 " + Convert.ToString(lv), ArDraw.Ink, 12, true);
+        ArDraw.Bar(x + 46, cy + 4, 100, 6, f, ArDraw.Cyan, 0xFF1A2232);
+        ArDraw.Ngon(x + 168, cy, 8, 4, 0, ArDraw.Violet);
+        G.TextL(x + 182, cy, s, 0xFFFFFFFF, 16, true);
+    }
+
+    // ---------------- 主菜单 ----------------
+    void DrawMenu() {
+        double ty = 120;
+        G.Glow(640, ty, 380, 0x607B3CFF, 120);
+        double bob = Math.Sin(this.time * 1.2) * 3;
+        G.TextC(645, ty + 5 + bob, "裂谷竞技", 0xFF3A1A70, 88, true);
+        G.TextC(640, ty + bob, "裂谷竞技", 0xFFFFFFFF, 88, true);
+        double lw = 240 + 60 * Math.Sin(this.time * 0.8);
+        G.Line(640 - lw, ty + 64, 640 + lw, ty + 64, G.A(ArDraw.Cyan, 0.6), 2);
+        G.TextC(640, ty + 92, "RIFT ARENA  ·  格挡  ·  反射  ·  构筑", ArDraw.Cyan, 18, true);
+        this.ProfileChip(1240, 40);
+
+        double bx = 110; double by = 270; double bw = 320;
+        bool hasCp = this.meta.Get("cp", "") != "";
+        if (hasCp) {
+            if (ArDraw.Button(bx, by, bw, 50, "继续游戏", ArDraw.Mint, true, 20)) { this.Continue(); }
+            by = by + 58;
+        }
+        if (ArDraw.Button(bx, by, bw, 50, "开始征程", ArDraw.Cyan, !hasCp, 20)) { this.MenuStart(); }
+        by = by + 58;
+        bool eo = this.meta.EndlessOpen();
+        if (ArDraw.Button(bx, by, bw, 46, eo ? "无尽模式" : "无尽模式（等级 2 解锁）", ArDraw.Violet, false, 18)) {
+            if (eo) { this.selMode = ArGame.MEndless; this.Go(SSelect); } else { this.Toast("达到等级 2 或通关一次征程后解锁"); }
+        }
+        by = by + 54;
+        if (ArDraw.Button(bx, by, bw, 46, "每日挑战", ArDraw.Gold, false, 18)) { this.StartRun(ArGame.MDaily, 0, 0, 0, 1); }
+        by = by + 62;
+        if (ArDraw.Button(bx, by, 156, 42, "军械库", ArDraw.Violet, false, 16)) { this.Go(SArmory); }
+        if (ArDraw.Button(bx + 164, by, 156, 42, "成就", ArDraw.Gold, false, 16)) { this.Go(SAch); }
+        by = by + 50;
+        if (ArDraw.Button(bx, by, 156, 42, "排行榜", ArDraw.Mint, false, 16)) { this.Go(SBoard); }
+        if (ArDraw.Button(bx + 164, by, 156, 42, "设置", ArDraw.Cyan, false, 16)) { this.Go(SSettings); }
+        by = by + 50;
+        if (ArDraw.Button(bx, by, bw, 38, "退出", ArDraw.Pink, false, 15)) { this.confirm = 3; }
+
+        // 中：角色展示
+        int hero = ((int)(this.time / 4)) % 4;
+        ArDraw.Hero(hero, 640, 420, 46, this.time);
+        CharDef cd = ArData.chars[hero];
+        G.TextC(640, 512, cd.name + " · " + cd.role, cd.color, 18, true);
+        G.TextC(640, 538, this.meta.CharOpen(hero) ? "技能：" + cd.skill : "未解锁 · 军械库可解锁", ArDraw.Dim, 14, false);
+
+        // 右：每日挑战与生涯
+        double rx = 850; double ry = 270;
+        ArDraw.Panel(rx, ry, 330, 176, ArDraw.Gold);
+        int d = ArMeta.Today();
+        G.TextL(rx + 22, ry + 30, "今日挑战 · " + Convert.ToString(d / 10000) + "/" + Convert.ToString(d / 100 % 100) + "/" + Convert.ToString(d % 100), ArDraw.Gold, 17, true);
+        G.TextL(rx + 22, ry + 64, ArData.chars[ArMeta.DChar(d)].name + " · " + ArData.weapons[ArMeta.DWpn(d)].name, ArDraw.Ink, 15, true);
+        G.TextL(rx + 22, ry + 90, "地图：" + ArData.maps[ArMeta.DMap(d)].name, ArDraw.Dim, 14, false);
+        int mod = ArMeta.DMod(d);
+        G.TextL(rx + 22, ry + 116, "词条：" + ArData.dailyMods[mod] + " —— " + ArData.dailyModDesc[mod], 0xFFFFB86B, 14, false);
+        int db = this.meta.GetInt("daily" + Convert.ToString(d), 0);
+        G.TextL(rx + 22, ry + 148, db > 0 ? "今日最佳 " + Convert.ToString(db) + " 分" : "今天还没挑战 · 10 波定胜负", ArDraw.Dim, 13, false);
+
+        ArDraw.Panel(rx, ry + 192, 330, 128, ArDraw.Cyan);
+        G.TextL(rx + 22, ry + 222, "生涯", ArDraw.Cyan, 17, true);
+        G.TextL(rx + 22, ry + 252, "出战 " + Convert.ToString(this.meta.GetInt("runs", 0)) + " 次 · 通关 " + Convert.ToString(this.meta.GetInt("wins", 0)) + " 次", ArDraw.Ink, 14, false);
+        G.TextL(rx + 22, ry + 276, "累计击杀 " + Convert.ToString(this.meta.GetInt("kills", 0)) + " · 完美格挡 " + Convert.ToString(this.meta.GetInt("perfects", 0)), ArDraw.Ink, 14, false);
+        G.TextL(rx + 22, ry + 300, "成就 " + Convert.ToString(this.meta.AchCount()) + " / " + Convert.ToString(ArData.achs.Count), ArDraw.Gold, 14, true);
+
+        G.TextC(640, 690, "Enter 开始 · M 静音 · Esc 退出", ArDraw.Dim, 13, false);
+        G.TextR(1236, 690, "v3.0", 0xFF4A5A78, 12, false);
+    }
+
+    void MenuStart() {
+        if (this.meta.GetInt("tutorial", 0) == 0) { this.StartRun(ArGame.MTutorial, 0, 0, 0, 1); return; }
+        this.selMode = ArGame.MCampaign;
+        this.Go(SSelect);
+    }
+
+    // ---------------- 出战准备 ----------------
+    void DrawSelect() {
+        this.Header(this.selMode == ArGame.MEndless ? "无尽模式" : "征程 · 出战准备", this.selMode == ArGame.MEndless ? "没有终点，分数进入本地排行榜" : "撑过 20 波，击败 4 名首领");
+        if (!this.meta.CharOpen(this.selChar)) { this.selChar = 0; }
+        if (!this.meta.WeaponOpen(this.selWeapon)) { this.selWeapon = 0; }
+        if (!this.meta.MapOpen(this.selMap)) { this.selMap = 0; }
+        // 角色
+        G.TextL(60, 118, "角色", ArDraw.Cyan, 17, true);
+        for (int i = 0; i < 4; i = i + 1) {
+            CharDef cd = ArData.chars[i];
+            double x = 60; double y = 134 + i * 118; double w = 380; double h = 108;
+            bool open = this.meta.CharOpen(i);
+            bool sel = this.selChar == i;
+            bool hov = Ui.Hit(x, y, w, h);
+            G.RRect(x, y, w, h, 6, sel ? 0xF0182640 : (hov ? 0xE0141E32 : 0xD00F1522));
+            G.RStroke(x, y, w, h, 6, sel ? cd.color : G.A(cd.color, 0.3), sel ? 2 : 1);
+            if (open) { ArDraw.Hero(i, x + 50, y + 54, 22, this.time + i); } else { ArDraw.Lock(x + 50, y + 54, 18, ArDraw.Dim); }
+            G.TextL(x + 96, y + 24, cd.name, open ? 0xFFFFFFFF : ArDraw.Dim, 18, true);
+            G.TextL(x + 96 + G.Measure(cd.name, 18) + 10, y + 25, cd.role + " · 生命 " + Convert.ToString((int)cd.hp), G.A(cd.color, open ? 1 : 0.5), 13, true);
+            G.TextL(x + 96, y + 52, cd.passive, open ? ArDraw.Ink : ArDraw.Dim, 13, false);
+            if (open) {
+                G.TextL(x + 96, y + 78, "技能「" + cd.skill + "」", cd.color, 13, true);
+            } else {
+                G.TextL(x + 96, y + 78, "军械库解锁 · 等级 " + Convert.ToString(cd.level) + " · " + Convert.ToString(cd.cost) + " 裂晶", 0xFFFFB86B, 13, false);
+            }
+            if (open && Ui.Click(x, y, w, h)) { this.selChar = i; ArAudio.Button(); }
+        }
+        // 武器
+        G.TextL(470, 118, "武器", ArDraw.Cyan, 17, true);
+        for (int i = 0; i < 5; i = i + 1) {
+            WeaponDef wd = ArData.weapons[i];
+            double x = 470; double y = 134 + i * 76; double w = 330; double h = 68;
+            bool open = this.meta.WeaponOpen(i);
+            bool sel = this.selWeapon == i;
+            G.RRect(x, y, w, h, 6, sel ? 0xF0182640 : (Ui.Hit(x, y, w, h) ? 0xE0141E32 : 0xD00F1522));
+            G.RStroke(x, y, w, h, 6, sel ? wd.color : G.A(wd.color, 0.3), sel ? 2 : 1);
+            if (open) { ArDraw.WeaponIcon(i, x + 34, y + 34, 14, wd.color); } else { ArDraw.Lock(x + 34, y + 34, 14, ArDraw.Dim); }
+            G.TextL(x + 66, y + 22, wd.name, open ? 0xFFFFFFFF : ArDraw.Dim, 16, true);
+            G.TextL(x + 66, y + 47, open ? wd.desc : "军械库解锁 · " + Convert.ToString(wd.cost) + " 裂晶", open ? ArDraw.Dim : 0xFFFFB86B, 13, false);
+            if (open && Ui.Click(x, y, w, h)) { this.selWeapon = i; ArAudio.Button(); }
+        }
+        // 地图
+        G.TextL(830, 118, "地图", ArDraw.Cyan, 17, true);
+        for (int i = 0; i < 4; i = i + 1) {
+            MapDef md = ArData.maps[i];
+            double x = 830 + (i % 2) * 200; double y = 134 + (i / 2) * 190; double w = 190; double h = 180;
+            bool open = this.meta.MapOpen(i);
+            bool sel = this.selMap == i;
+            G.RRect(x, y, w, h, 6, sel ? 0xF0182640 : 0xD00F1522);
+            G.RStroke(x, y, w, h, 6, sel ? md.accent : G.A(md.accent, 0.3), sel ? 2 : 1);
+            this.MiniMap(i, x + 10, y + 10, w - 20, 92, open);
+            G.TextL(x + 12, y + 122, md.name, open ? 0xFFFFFFFF : ArDraw.Dim, 16, true);
+            G.TextL(x + 12, y + 146, open ? md.hazard : "需要等级 " + Convert.ToString(md.level), open ? G.A(md.accent, 0.9) : 0xFFFFB86B, 11, false);
+            int bw = this.meta.GetInt("bestWave" + Convert.ToString(i), 0);
+            if (open && bw > 0) { G.TextR(x + w - 10, y + 122, this.meta.GetInt("winMap" + Convert.ToString(i), 0) > 0 ? "已通关" : "最远 " + Convert.ToString(bw), ArDraw.Gold, 11, true); }
+            if (open && Ui.Click(x, y, w, h)) { this.selMap = i; ArAudio.Button(); }
+        }
+        // 底部：难度 + 开始
+        string[] dn = new string[] { "轻松", "标准", "硬核" };
+        int dd = ArDraw.Stepper(830, 530, 390, "难度", dn[this.meta.Diff()], ArDraw.Gold);
+        if (dd != 0) { this.meta.SetInt("diff", (this.meta.Diff() + dd + 3) % 3); this.meta.Save(); }
+        G.TextL(830, 596, ArData.maps[this.selMap].desc, ArDraw.Dim, 13, false);
+        if (ArDraw.Button(830, 620, 390, 56, "出 战 (Enter)", ArDraw.Cyan, true, 22)) { this.BeginSelected(); }
+    }
+
+    void BeginSelected() { this.StartRun(this.selMode, this.selChar, this.selWeapon, this.selMap, 1); }
+
+    void MiniMap(int m, double x, double y, double w, double h, bool open) {
+        MapDef md = ArData.maps[m];
+        G.RGrad(x, y, w, h, 4, md.floorTop, md.floorBot);
+        if (!open) { ArDraw.Lock(x + w / 2, y + h / 2, 16, ArDraw.Dim); return; }
+        double sx = w / ArGame.AW; double sy = h / ArGame.AH;
+        int keep = this.g.map;
+        if (this.g.map != m) { this.g.BuildMap(m); }
+        for (int i = 0; i < this.g.zones.Count; i = i + 1) {
+            Zone z = this.g.zones[i];
+            G.Circle(x + (z.x - ArGame.AX) * sx, y + (z.y - ArGame.AY) * sy, z.r * sx, z.kind == 0 ? 0x60CFF4FF : 0x907CFF6B);
+        }
+        for (int i = 0; i < this.g.walls.Count; i = i + 1) {
+            Wall wl = this.g.walls[i];
+            G.Rect(x + (wl.x - ArGame.AX) * sx, y + (wl.y - ArGame.AY) * sy, wl.w * sx, wl.h * sy, md.accent);
+        }
+        for (int i = 0; i < this.g.pillars.Count; i = i + 1) {
+            Pillar p = this.g.pillars[i];
+            G.Circle(x + (p.x - ArGame.AX) * sx, y + (p.y - ArGame.AY) * sy, Math.Max(2, p.r * sx), md.accent);
+        }
+        if (m == 3) {
+            double a = this.time * 0.6;
+            double cx = x + w / 2; double cy = y + h / 2;
+            G.Line(cx - Math.Cos(a) * w * 0.45, cy - Math.Sin(a) * h * 0.45, cx + Math.Cos(a) * w * 0.45, cy + Math.Sin(a) * h * 0.45, 0x90FFB84D, 2);
+        }
+        G.RStroke(x, y, w, h, 4, G.A(md.accent, 0.5), 1);
+        if (this.screen != SSelect && keep != m) { this.g.BuildMap(keep); }
+    }
+
+    // ---------------- 军械库 ----------------
+    void DrawArmory() {
+        this.Header("军械库", "用裂晶解锁角色、武器、地图与永久芯片 · 部分需要等级");
+        int lv = this.meta.Level();
+        string[] heads = new string[] { "角色", "武器", "地图", "芯片" };
+        for (int col = 0; col < 4; col = col + 1) {
+            double x = 60 + col * 292;
+            G.TextL(x, 118, heads[col], ArDraw.Cyan, 17, true);
+            int n = col == 0 ? 4 : (col == 1 ? 5 : 4);
+            for (int i = 0; i < n; i = i + 1) {
+                double y = 134 + i * 98; double w = 276; double h = 90;
+                string name; string desc; int cost; int need; bool owned; int color; string key; int maxed = 0;
+                if (col == 0) { CharDef d = ArData.chars[i]; name = d.name; desc = d.skill + " · " + d.passive; cost = d.cost; need = d.level; owned = this.meta.CharOpen(i); color = d.color; key = "char"; }
+                else if (col == 1) { WeaponDef d = ArData.weapons[i]; name = d.name; desc = d.desc; cost = d.cost; need = d.level; owned = this.meta.WeaponOpen(i); color = d.color; key = "wpn"; }
+                else if (col == 2) { MapDef d = ArData.maps[i]; name = d.name; desc = d.hazard; cost = d.cost; need = d.level; owned = this.meta.MapOpen(i); color = d.accent; key = "map"; }
+                else {
+                    PerkDef d = ArData.perks[i]; name = d.name + "  " + Convert.ToString(this.meta.Perk(i)) + "/" + Convert.ToString(d.max); desc = d.desc;
+                    cost = this.meta.PerkCost(i); need = 1 + i; owned = this.meta.Perk(i) >= d.max; color = ArDraw.Violet; key = "perk";
+                }
+                bool hov = Ui.Hit(x, y, w, h);
+                G.RRect(x, y, w, h, 6, hov ? 0xE0141E32 : 0xD00F1522);
+                G.RStroke(x, y, w, h, 6, owned ? G.A(color, 0.8) : G.A(color, 0.3), owned ? 1.6 : 1);
+                if (col == 0) { if (owned) { ArDraw.Hero(i, x + 34, y + 45, 16, this.time + i); } else { ArDraw.Lock(x + 34, y + 45, 14, ArDraw.Dim); } }
+                else if (col == 1) { ArDraw.WeaponIcon(i, x + 34, y + 45, 13, owned ? color : ArDraw.Dim); }
+                else if (col == 2) { this.MiniMap(i, x + 10, y + 22, 50, 46, true); }
+                else { ArDraw.Icon(new int[] { 13, 10, 19, 1 }[i], x + 34, y + 45, 13, color); }
+                G.TextL(x + 70, y + 22, name, 0xFFFFFFFF, 15, true);
+                G.TextWrap(x + 70, y + 33, w - 80, desc, ArDraw.Dim, 12, 16);
+                if (owned) {
+                    G.TextR(x + w - 12, y + 76, col == 3 ? "已满级" : "已拥有", ArDraw.Mint, 12, true);
+                } else if (lv < need) {
+                    G.TextR(x + w - 12, y + 76, "需要等级 " + Convert.ToString(need), 0xFFFF8A6B, 12, true);
+                } else {
+                    bool afford = this.meta.Shards() >= cost;
+                    if (ArDraw.Button(x + w - 110, y + 58, 100, 26, Convert.ToString(cost) + " 裂晶", afford ? ArDraw.Gold : 0xFF6A6A7A, afford, 12)) {
+                        if (this.meta.Spend(cost)) {
+                            if (col == 3) { this.meta.SetInt("perk" + Convert.ToString(i), this.meta.Perk(i) + 1); }
+                            else { this.meta.Open(key, i); }
+                            this.meta.CheckAch();
+                            this.meta.Save();
+                            ArAudio.Upgrade();
+                            this.g.fx.Confetti(x + w / 2, y + h / 2, 30, 100);
+                            this.Toast("已解锁：" + (col == 3 ? ArData.perks[i].name : name));
+                        } else { this.Toast("裂晶不足"); }
+                    }
+                }
+            }
+        }
+        G.TextC(800, 668, "裂晶来源：击杀、推进波次、击败首领、通关奖励、成就（每个 +50）", ArDraw.Dim, 13, false);
+    }
+
+    // ---------------- 成就 ----------------
+    void DrawAch() {
+        this.Header("成就", "已解锁 " + Convert.ToString(this.meta.AchCount()) + " / " + Convert.ToString(ArData.achs.Count) + " · 每个奖励 50 裂晶");
+        for (int i = 0; i < ArData.achs.Count; i = i + 1) {
+            AchDef a = ArData.achs[i];
+            double x = 60 + (i % 5) * 234; double y = 116 + (i / 5) * 104; double w = 224; double h = 96;
+            bool done = this.meta.AchDone(i);
+            G.RRect(x, y, w, h, 6, done ? 0xE0182A2A : 0xD00F1522);
+            G.RStroke(x, y, w, h, 6, done ? G.A(ArDraw.Gold, 0.8) : 0x402C3A55, done ? 1.6 : 1);
+            if (done) { ArDraw.Ngon(x + w - 22, y + 22, 11, 4, 0, ArDraw.Gold); G.TextC(x + w - 22, y + 22, "✓", 0xFF1A1206, 12, true); }
+            G.TextL(x + 14, y + 22, a.name, done ? ArDraw.Gold : 0xFFFFFFFF, 15, true);
+            G.TextWrap(x + 14, y + 34, w - 28, a.desc, ArDraw.Dim, 12, 16);
+            int p = this.meta.AchProgress(i);
+            ArDraw.Bar(x + 14, y + 74, w - 106, 8, (double)p / a.target, done ? ArDraw.Gold : ArDraw.Cyan, 0xFF1A2232);
+            G.TextR(x + w - 14, y + 78, Convert.ToString(p) + "/" + Convert.ToString(a.target), done ? ArDraw.Gold : ArDraw.Ink, 12, true);
+        }
+    }
+
+    // ---------------- 排行榜 ----------------
+    void DrawBoard() {
+        this.Header("排行榜", "本地记录 · 无尽前 10 名、每日挑战、征程各图最佳");
+        ArDraw.Panel(60, 116, 560, 520, ArDraw.Violet);
+        G.TextL(84, 146, "无尽模式 · 前 10", ArDraw.Violet, 18, true);
+        List<BoardEntry> b = this.meta.Board();
+        G.TextL(84, 180, "名次", ArDraw.Dim, 13, true); G.TextL(150, 180, "分数", ArDraw.Dim, 13, true); G.TextL(260, 180, "波次", ArDraw.Dim, 13, true);
+        G.TextL(330, 180, "角色", ArDraw.Dim, 13, true); G.TextL(420, 180, "地图", ArDraw.Dim, 13, true); G.TextL(530, 180, "日期", ArDraw.Dim, 13, true);
+        for (int i = 0; i < 10; i = i + 1) {
+            double y = 212 + i * 40;
+            G.RRect(76, y - 16, 528, 34, 4, i % 2 == 0 ? 0x60182030 : 0x30182030);
+            int col = i == 0 ? ArDraw.Gold : (i < 3 ? 0xFFCFD8E8 : ArDraw.Ink);
+            G.TextL(90, y, Convert.ToString(i + 1), col, 16, true);
+            if (i < b.Count) {
+                BoardEntry e = b[i];
+                G.TextL(150, y, Convert.ToString(e.score), col, 16, true);
+                G.TextL(260, y, Convert.ToString(e.wave), ArDraw.Ink, 15, false);
+                G.TextL(330, y, ArData.chars[e.ch].name, ArData.chars[e.ch].color, 15, false);
+                G.TextL(420, y, ArData.maps[e.map].name, ArDraw.Ink, 14, false);
+                G.TextL(530, y, Convert.ToString(e.date / 100 % 100) + "/" + Convert.ToString(e.date % 100), ArDraw.Dim, 14, false);
+            } else {
+                G.TextL(150, y, "—", 0xFF3A4660, 15, false);
+            }
+        }
+        // 每日
+        ArDraw.Panel(650, 116, 570, 250, ArDraw.Gold);
+        G.TextL(674, 146, "每日挑战 · 最近 7 次", ArDraw.Gold, 18, true);
+        string hist = this.meta.Get("dailyHist", "");
+        List<string> parts = hist == "" ? new List<string>() : hist.Split(';');
+        if (parts.Count == 0) { G.TextL(674, 190, "还没有记录 · 每天一套固定的角色、武器、地图和词条", ArDraw.Dim, 14, false); }
+        for (int i = 0; i < parts.Count && i < 7; i = i + 1) {
+            List<string> kv = parts[i].Split(':');
+            if (kv.Count < 2) { continue; }
+            int d = Convert.ToInt32(kv[0]);
+            double y = 186 + i * 25;
+            G.TextL(674, y, Convert.ToString(d / 10000) + "-" + Convert.ToString(d / 100 % 100) + "-" + Convert.ToString(d % 100), ArDraw.Ink, 14, false);
+            G.TextL(800, y, ArData.chars[ArMeta.DChar(d)].name + " / " + ArData.maps[ArMeta.DMap(d)].name + " / " + ArData.dailyMods[ArMeta.DMod(d)], ArDraw.Dim, 13, false);
+            G.TextR(1196, y, kv[1] + " 分", ArDraw.Gold, 14, true);
+        }
+        int td = ArMeta.Today();
+        G.Rect(674, 322, 522, 1, 0x40FFD34D);
+        G.TextL(674, 344, "今日：" + ArData.chars[ArMeta.DChar(td)].name + " / " + ArData.weapons[ArMeta.DWpn(td)].name + " / " + ArData.maps[ArMeta.DMap(td)].name + " / " + ArData.dailyMods[ArMeta.DMod(td)], ArDraw.Ink, 13, false);
+        int tb = this.meta.GetInt("daily" + Convert.ToString(td), 0);
+        G.TextR(1196, 344, tb > 0 ? "最佳 " + Convert.ToString(tb) : "未挑战", tb > 0 ? ArDraw.Gold : ArDraw.Dim, 13, true);
+        // 征程
+        ArDraw.Panel(650, 386, 570, 250, ArDraw.Cyan);
+        G.TextL(674, 416, "征程 · 各地图最佳", ArDraw.Cyan, 18, true);
+        for (int i = 0; i < 4; i = i + 1) {
+            string k = Convert.ToString(i);
+            double y = 460 + i * 42;
+            G.RRect(666, y - 16, 538, 34, 4, 0x50182030);
+            G.Rect(666, y - 16, 3, 34, ArData.maps[i].accent);
+            G.TextL(680, y, ArData.maps[i].name, ArDraw.Ink, 15, true);
+            int bw = this.meta.GetInt("bestWave" + k, 0);
+            bool won = this.meta.GetInt("winMap" + k, 0) > 0;
+            G.TextL(840, y, bw > 0 ? (won ? "已通关" : "最远第 " + Convert.ToString(bw) + " 波") : (this.meta.MapOpen(i) ? "未挑战" : "未解锁"), won ? ArDraw.Mint : ArDraw.Dim, 14, won);
+            int bs = this.meta.GetInt("bestScore" + k, 0);
+            if (bs > 0) { G.TextR(1196, y, Convert.ToString(bs) + " 分", 0xFFFFFFFF, 15, true); }
+        }
+    }
+
+    // ---------------- 设置 ----------------
+    void DrawSettings() {
+        this.Header("设置", "修改即时生效并自动保存");
+        double x = 340; double w = 600; double y = 130;
+        ArDraw.Panel(x - 30, y - 20, w + 60, 470, ArDraw.Cyan);
+        int d;
+        d = ArDraw.Stepper(x, y, w, "音乐音量", Convert.ToString(this.meta.MusicVol() * 10) + "%", ArDraw.Violet);
+        if (d != 0) { this.meta.SetInt("musicVol", Math.Max(0, Math.Min(10, this.meta.MusicVol() + d))); this.ApplySettings(); }
+        d = ArDraw.Stepper(x, y + 56, w, "音效音量", Convert.ToString(this.meta.SfxVol() * 10) + "%", ArDraw.Violet);
+        if (d != 0) { this.meta.SetInt("sfxVol", Math.Max(0, Math.Min(10, this.meta.SfxVol() + d))); this.ApplySettings(); ArAudio.Hit(); }
+        string[] sh = new string[] { "关", "弱", "强" };
+        d = ArDraw.Stepper(x, y + 112, w, "屏幕震动", sh[this.meta.Shake()], ArDraw.Cyan);
+        if (d != 0) { this.meta.SetInt("shake", (this.meta.Shake() + d + 3) % 3); this.ApplySettings(); }
+        string[] dn = new string[] { "轻松", "标准", "硬核" };
+        d = ArDraw.Stepper(x, y + 168, w, "难度", dn[this.meta.Diff()], ArDraw.Gold);
+        if (d != 0) { this.meta.SetInt("diff", (this.meta.Diff() + d + 3) % 3); this.ApplySettings(); }
+        d = ArDraw.Stepper(x, y + 224, w, "静音（M）", ArAudio.Muted() ? "开" : "关", ArDraw.Cyan);
+        if (d != 0) { ArAudio.ToggleMute(); this.meta.SetInt("mute", ArAudio.Muted() ? 1 : 0); this.meta.Save(); }
+        if (ArDraw.Button(x, y + 296, 290, 48, "操作说明", ArDraw.Cyan, false, 17)) { this.showControls = true; }
+        if (ArDraw.Button(x + 310, y + 296, 290, 48, "重置存档", ArDraw.Pink, false, 17)) { this.confirm = 1; }
+        G.TextC(x + w / 2, y + 378, "存档：~/.zan-arena/profile.txt（先写临时文件再原子替换）", ArDraw.Dim, 13, false);
+        G.TextC(x + w / 2, y + 402, "全屏：拖动窗口边缘或用系统窗口按钮（宿主暂不支持程序内切换）", ArDraw.Dim, 13, false);
+    }
+
+    void ApplySettings() {
+        ArAudio.SetVolumes(this.meta.MusicVol(), this.meta.SfxVol());
+        ArView.shakeMul = this.meta.Shake() / 2.0;
+        this.meta.Save();
+    }
+
+    void DrawControls() {
+        Ui.Dim(0.65);
+        double w = 620; double h = 470; double x = G.W / 2 - w / 2; double y = 120;
+        ArDraw.Panel(x, y, w, h, ArDraw.Cyan);
+        G.TextC(G.W / 2, y + 40, "操作说明", 0xFFFFFFFF, 26, true);
+        string[] k = new string[] { "WASD / 方向键", "鼠标 + 按住左键", "右键 / E", "空格 / F / K", "Q", "1 2 3 / 点击", "R", "Esc / P", "M" };
+        string[] v = new string[] { "移动（冰面上会打滑）", "瞄准与射击", "格挡：光球命中前按下 = 完美格挡并反射", "冲刺：短暂无敌，可穿过冲击环和雷束", "角色技能（技能条满时）", "选择强化", "强化界面重掷 / 结算后再来一局", "暂停 / 返回", "静音" };
+        for (int i = 0; i < k.Length; i = i + 1) {
+            double yy = y + 92 + i * 36;
+            G.RRect(x + 30, yy - 15, 170, 30, 4, 0xFF1A2438);
+            G.TextC(x + 115, yy, k[i], 0xFFFFFFFF, 14, true);
+            G.TextL(x + 220, yy, v[i], ArDraw.Ink, 15, false);
+        }
+        if (ArDraw.Button(G.W / 2 - 90, y + h - 60, 180, 44, "知道了", ArDraw.Cyan, true, 16)) { this.showControls = false; }
+    }
+
+    void DrawConfirm() {
+        Ui.Dim(0.6);
+        double w = 520; double h = 230; double x = G.W / 2 - w / 2; double y = 240;
+        int col = this.confirm == 3 ? ArDraw.Cyan : ArDraw.Pink;
+        ArDraw.Panel(x, y, w, h, col);
+        string t = ""; string s = ""; string ok = "确定";
+        if (this.confirm == 1) { t = "重置存档？"; s = "等级、裂晶、解锁、成就和记录都会被清除"; ok = "继续"; }
+        else if (this.confirm == 2) { t = "再次确认：真的要清空？"; s = "此操作无法撤销"; ok = "清空存档"; }
+        else if (this.confirm == 3) { t = "退出游戏？"; s = "进度已自动保存"; ok = "退出"; }
+        else { t = "放弃本局？"; s = "本局会直接结算，已得裂晶保留"; ok = "放弃"; }
+        G.TextC(G.W / 2, y + 60, t, 0xFFFFFFFF, 26, true);
+        G.TextC(G.W / 2, y + 104, s, ArDraw.Dim, 15, false);
+        if (ArDraw.Button(x + 40, y + h - 76, 200, 48, "取消 (Esc)", ArDraw.Cyan, false, 16)) { this.confirm = 0; return; }
+        if (ArDraw.Button(x + w - 240, y + h - 76, 200, 48, ok, col, true, 16)) {
+            if (this.confirm == 1) { this.confirm = 2; }
+            else if (this.confirm == 2) {
+                this.meta.ResetAll();
+                this.ApplySettings();
+                this.confirm = 0;
+                this.Toast("存档已重置");
+            } else if (this.confirm == 3) { this.quit = true; }
+            else { this.confirm = 0; this.paused = false; this.g.hp = 0; this.g.phase = ArGame.POver; this.g.won = false; this.g.offerT = 0; this.Finish(); }
+        }
+    }
+
+    // ---------------- 局内 ----------------
+    void DrawPlay() {
+        ArGame g = this.g;
+        ArView.World(g);
+        if (g.phase == ArGame.PPlay && !this.demo) {
+            G.Ring(this.mx, this.my, 10, 0xC0FFFFFF, 1.5);
+            G.Rect(this.mx - 1, this.my - 1, 2, 2, 0xFFFFFFFF);
+        }
+        ArView.Hud(g);
+        if (g.mode == ArGame.MTutorial) { this.DrawTutorial(); }
+        else if (g.waveBanner > 0 && g.phase == ArGame.PPlay) { ArView.Banner(g); }
+        if (g.phase == ArGame.PUpgrade) { this.DrawUpgrade(); }
+        else if (g.phase == ArGame.POver) { this.DrawResults(); }
+        else if (this.paused) { this.DrawPause(); }
+    }
+
+    void DrawTutorial() {
+        ArGame g = this.g;
+        string[] steps = new string[] {
+            "用 WASD 移动到发光的标记处",
+            "按住鼠标左键射击，击毁 3 个靶标",
+            "按空格（或 F）冲刺：冲刺期间无敌",
+            "棱射手会发射粉色光球 —— 在命中前按右键或 E 完美格挡，把它反射回去",
+            "技能条已充满：按 Q 释放角色技能",
+            "教学完成！每清一波可三选一强化，同类强化凑满 3 个会激活共鸣" };
+        int s = Math.Min(this.tutStep, 5);
+        double pulse = 0.5 + 0.5 * Math.Sin(this.time * 6);
+        // 高亮目标
+        double hx = -1; double hy = -1; double hr = 0;
+        if (s == 0) { hx = this.tutX; hy = this.tutY; hr = 30; G.Circle(hx, hy, 22, G.A(ArDraw.Mint, 0.35)); }
+        else if (s == 1 || s == 3) {
+            for (int i = 0; i < g.enemies.Count; i = i + 1) { Enemy e = g.enemies[i]; G.Ring(e.x, e.y, e.r + 12 + pulse * 6, G.A(ArDraw.Gold, 0.8), 2); if (hx < 0) { hx = e.x; hy = e.y; hr = e.r + 18; } }
+        }
+        else if (s == 2) { hx = g.px; hy = g.py; hr = 30; }
+        else if (s == 4) { hx = 450; hy = 42; hr = 34; }
+        if (hx >= 0) {
+            G.Ring(hx, hy, hr + pulse * 8, G.A(ArDraw.Mint, 0.9), 3);
+            G.Ring(hx, hy, hr + 14 + pulse * 12, G.A(ArDraw.Mint, 0.3), 2);
+        }
+        // 提示面板
+        double w = 720; double h = 96; double x = G.W / 2 - w / 2; double y = 590;
+        ArDraw.Panel(x, y, w, h, ArDraw.Mint);
+        G.TextL(x + 24, y + 30, "教学 " + Convert.ToString(s + 1) + " / 6", ArDraw.Mint, 15, true);
+        for (int i = 0; i < 6; i = i + 1) { G.Rect(x + 130 + i * 22, y + 26, 16, 6, i <= s ? ArDraw.Mint : 0xFF2A3348); }
+        G.TextWrap(x + 24, y + 48, w - 260, steps[s], 0xFFFFFFFF, 17, 22);
+        if (hx >= 0 && s != 4) { G.Line(x + w / 2, y, hx, hy + hr + 6, G.A(ArDraw.Mint, 0.35), 1.5); }
+        if (s >= 5) {
+            if (ArDraw.Button(x + w - 210, y + 26, 190, 48, "开始征程", ArDraw.Mint, true, 18)) { this.selMode = ArGame.MCampaign; this.Go(SSelect); }
+        } else {
+            if (ArDraw.Button(x + w - 170, y + 30, 150, 40, "跳过教学", ArDraw.Dim, false, 14)) { this.meta.SetInt("tutorial", 1); this.meta.Save(); this.selMode = ArGame.MCampaign; this.Go(SSelect); }
+        }
+    }
+
+    void DrawUpgrade() {
+        ArGame g = this.g;
+        double t = g.offerT;
+        Ui.Dim(Math.Min(0.75, t * 2));
+        double a = Math.Min(1, t * 3);
+        G.TextC(G.W / 2, 130, "第 " + Convert.ToString(g.wave) + " 波 · 肃清", G.A(ArDraw.Mint, a), 18, true);
+        G.TextC(G.W / 2, 168, "裂隙馈赠 —— 选择一项强化", G.A(0xFFFFFFFF, a), 32, true);
+        // 流派计数
+        double tx = G.W / 2 - 5 * 120 / 2;
+        for (int k = 0; k < 5; k = k + 1) {
+            int c = g.TagCount(k);
+            double xx = tx + k * 120;
+            G.RRect(xx + 4, 198, 112, 26, 4, g.Reso(k) ? G.A(ArData.tagColors[k], 0.3) : 0xC0101828);
+            G.TextC(xx + 60, 211, ArData.tagNames[k] + " " + Convert.ToString(Math.Min(c, 3)) + "/3" + (g.Reso(k) ? " 共鸣" : ""), G.A(ArData.tagColors[k], c > 0 ? 1 : 0.5), 13, true);
+        }
+        double cw = 290; double ch = 340; double gap = 30;
+        double x0 = G.W / 2 - (cw * 3 + gap * 2) / 2;
+        for (int k = 0; k < 3; k = k + 1) {
+            double appear = Ease.OutBack(Math.Max(0, Math.Min(1, (t - 0.1 - k * 0.08) / 0.35)));
+            if (appear <= 0) { continue; }
+            int id = g.offer[k];
+            bool swap = id == ArData.UpSwap;
+            string name; string desc; int col; int rar; int tag = -1;
+            if (swap) { WeaponDef wd = ArData.weapons[g.offerWpn[k]]; name = "换装：" + wd.name; desc = wd.desc; col = wd.color; rar = 1; }
+            else { UpDef d = ArData.ups[id]; name = d.name; desc = d.desc; col = ArData.tagColors[d.tag]; rar = d.rarity; tag = d.tag; }
+            double x = x0 + k * (cw + gap);
+            double y = 240 + (1 - appear) * 60;
+            bool hov = Ui.Hit(x, y, cw, ch);
+            if (hov) { y = y - 8; G.Glow(x + cw / 2, y + ch / 2, cw * 0.8, G.A(col, 0.45), 70); }
+            int rc = ArData.rarityColors[rar];
+            ArDraw.Panel(x, y, cw, ch, rc);
+            if (rar == 2) { G.RStroke(x - 3, y - 3, cw + 6, ch + 6, 8, G.A(rc, 0.4 + 0.3 * Math.Sin(this.time * 4)), 2); }
+            G.RRect(x + 16, y + 16, 64, 22, 4, G.A(rc, 0.25));
+            G.TextC(x + 48, y + 27, ArData.rarityNames[rar], rc, 12, true);
+            if (tag >= 0) {
+                G.RRect(x + cw - 80, y + 16, 64, 22, 4, G.A(col, 0.2));
+                G.TextC(x + cw - 48, y + 27, ArData.tagNames[tag], col, 12, true);
+            }
+            G.Glow(x + cw / 2, y + 104, 70, G.A(col, 0.35), 120);
+            G.Ring(x + cw / 2, y + 104, 50, G.A(col, 0.5), 2);
+            if (swap) { ArDraw.WeaponIcon(g.offerWpn[k], x + cw / 2, y + 104, 28, col); } else { ArDraw.Icon(id, x + cw / 2, y + 104, 28, col); }
+            G.TextC(x + cw / 2, y + 186, name, 0xFFFFFFFF, 24, true);
+            G.TextC(x + cw / 2, y + 222, desc, ArDraw.Ink, 14, false);
+            if (!swap) {
+                UpDef d = ArData.ups[id];
+                for (int p = 0; p < d.max; p = p + 1) {
+                    double px = x + cw / 2 - (d.max * 22) / 2 + p * 22 + 4;
+                    int pc = p < g.lv[id] ? col : (p == g.lv[id] ? G.A(col, 0.5 + 0.5 * Math.Sin(this.time * 6)) : 0xFF2A3348);
+                    G.Rect(px, y + 250, 14, 8, pc);
+                }
+                int tc = g.TagCount(d.tag);
+                string hint = g.lv[id] == 0 && tc == 2 ? "选它激活「" + ArData.tagNames[d.tag] + "共鸣」：" + ArData.resoDesc[d.tag] : (g.lv[id] == 0 ? "新能力" : "等级 " + Convert.ToString(g.lv[id]) + " → " + Convert.ToString(g.lv[id] + 1));
+                G.TextWrap(x + 20, y + 270, cw - 40, hint, g.lv[id] == 0 && tc == 2 ? ArDraw.Gold : ArDraw.Dim, 12, 16);
+            } else {
+                G.TextC(x + cw / 2, y + 262, "当前：" + ArData.weapons[g.weapon].name, ArDraw.Dim, 13, false);
+            }
+            G.TextC(x + cw / 2, y + ch - 22, "[" + Convert.ToString(k + 1) + "]", hov ? col : ArDraw.Dim, 14, true);
+            if (hov && Ui.clicked && t > 0.4) { Ui.clicked = false; g.Choose(k); this.Checkpoint(); return; }
+        }
+        string rr = "重掷 (R) · 剩 " + Convert.ToString(g.rerolls);
+        if (ArDraw.Button(G.W / 2 - 110, 604, 220, 42, rr, ArDraw.Violet, false, 15) && g.rerolls > 0) { g.Reroll(); }
+        G.TextC(G.W / 2, 664, "选择后回复 15 点生命并补满耐力", G.A(ArDraw.Dim, a), 14, false);
+    }
+
+    void DrawPause() {
+        ArGame g = this.g;
+        Ui.Dim(0.62);
+        double w = 560; double h = 470; double x = G.W / 2 - w / 2; double y = 130;
+        ArDraw.Panel(x, y, w, h, ArDraw.Cyan);
+        G.TextC(G.W / 2, y + 46, "暂 停", 0xFFFFFFFF, 34, true);
+        string mode = g.mode == ArGame.MTutorial ? "教学" : (g.mode == ArGame.MDaily ? "每日挑战" : (g.mode == ArGame.MEndless ? "无尽" : "征程"));
+        G.TextC(G.W / 2, y + 84, mode + " · " + ArData.maps[g.map].name + " · 第 " + Convert.ToString(g.wave) + " 波 · " + Convert.ToString(g.score) + " 分", ArDraw.Dim, 15, false);
+        int n = 0;
+        for (int i = 0; i < ArData.ups.Count; i = i + 1) {
+            if (g.lv[i] == 0) { continue; }
+            double cx = x + 34 + (n % 7) * 70; double cy = y + 112 + (n / 7) * 50;
+            G.RRect(cx, cy, 62, 42, 6, 0xFF121A2A);
+            G.Rect(cx, cy, 62, 2, ArData.rarityColors[ArData.ups[i].rarity]);
+            ArDraw.Icon(i, cx + 20, cy + 21, 10, ArData.tagColors[ArData.ups[i].tag]);
+            G.TextL(cx + 38, cy + 21, "×" + Convert.ToString(g.lv[i]), ArDraw.Ink, 13, true);
+            n = n + 1;
+        }
+        if (n == 0) { G.TextC(G.W / 2, y + 140, "尚未获得强化 · 每清一波可选一项", ArDraw.Dim, 14, false); }
+        double ty = y + 214;
+        for (int t = 0; t < 5; t = t + 1) {
+            double tx = x + 34 + t * 100;
+            int c = g.TagCount(t);
+            G.TextL(tx, ty, ArData.tagNames[t] + " " + Convert.ToString(c) + "/3", G.A(ArData.tagColors[t], c > 0 ? 1 : 0.45), 13, true);
+        }
+        if (ArDraw.Button(x + 110, y + 252, w - 220, 46, "继续战斗 (Esc)", ArDraw.Cyan, true, 18)) { this.paused = false; }
+        if (ArDraw.Button(x + 110, y + 306, w - 220, 46, "操作说明", ArDraw.Cyan, false, 17)) { this.showControls = true; }
+        if (ArDraw.Button(x + 110, y + 360, w - 220, 46, "保存并返回菜单", ArDraw.Mint, false, 17)) { this.paused = false; this.Go(SMenu); this.Toast("已保存到本波开头，可在主菜单继续"); }
+        if (ArDraw.Button(x + 110, y + 414, w - 220, 40, "放弃本局", ArDraw.Pink, false, 15)) { this.confirm = 4; }
+    }
+
+    string DeathText() {
+        ArGame g = this.g;
+        if (g.deathKind == -2) { return "在毒池里坚持太久"; }
+        if (g.deathKind == -1) { return "被风暴雷束扫中"; }
+        if (g.deathKind < 0) { return "倒下了"; }
+        string who = ArData.EnemyName(g.deathKind);
+        if (g.deathHow == 1) { return "被" + who + "的弹幕击中"; }
+        if (g.deathHow == 2) { return "被爆裂体炸飞"; }
+        if (g.deathHow == 4) { return "倒在" + who + "的招式下"; }
+        return "被" + who + "撞倒";
+    }
+    string DeathTip() {
+        ArGame g = this.g;
+        if (g.deathKind == -2) { return "毒池边缘最危险：拉开距离再打，别被敌人逼进去"; }
+        if (g.deathKind == -1) { return "雷束有 1.2 秒预警，箭头指示旋转方向，顺着它跑或冲刺穿过"; }
+        if (g.deathKind == 6) { return "冲击环可以用冲刺的无敌帧穿过去"; }
+        if (g.deathKind == 8) { return "风暴之眼瞬移前会在落点预警，提前离开它"; }
+        if (g.deathKind == 7) { return "毒液落点有预警圈，看到绿圈就挪开"; }
+        if (g.deathKind == 1 || g.deathHow == 1) { return "光球飞到身前时再按格挡，反射回去比躲开更划算"; }
+        if (g.deathKind == 2) { return "壁垒亮出红线后会冲锋，侧向移动即可闪开"; }
+        if (g.deathKind == 9) { return "爆裂体会自爆：边退边打，或把它引进敌群"; }
+        if (g.deathKind == 10) { return "盾卫正面挡子弹，绕到侧面打或用反射弹"; }
+        return "保持移动，耐力留一格给冲刺；生存类强化能救命";
+    }
+
+    void DrawResults() {
+        ArGame g = this.g;
+        double t = this.resultT;
+        Ui.Dim(Math.Min(0.72, t));
+        if (t < 0.5) { return; }
+        double a = Math.Min(1, (t - 0.5) * 3);
+        double w = 760; double h = 540; double x = G.W / 2 - w / 2; double y = 110 + (1 - Ease.OutCubic(a)) * 40;
+        int col = g.won ? ArDraw.Gold : ArDraw.Pink;
+        ArDraw.Panel(x, y, w, h, col);
+        string title = g.mode == ArGame.MTutorial ? "教学结束" : (g.won ? (g.mode == ArGame.MDaily ? "每日挑战完成" : "征程完成") : "信号中断");
+        G.TextC(G.W / 2, y + 46, title, 0xFFFFFFFF, 36, true);
+        string sub = g.won ? "击败全部首领 · " + ArData.maps[g.map].name + " 已征服" : this.DeathText() + " · 第 " + Convert.ToString(g.wave) + " 波";
+        G.TextC(G.W / 2, y + 86, sub, col, 17, true);
+        if (!g.won) { G.TextC(G.W / 2, y + 112, "提示：" + this.DeathTip(), ArDraw.Dim, 14, false); }
+        string[] ks = new string[] { "得分", "击杀", "最高连击", "完美格挡", "命中率", "用时" };
+        int acc = g.shots > 0 ? (int)Math.Round(100.0 * Math.Min(1.0, (double)g.hits / g.shots)) : 0;
+        double roll = Math.Min(1, (t - 0.8) / 1.0);
+        if (roll < 0) { roll = 0; }
+        string[] vs = new string[] { Convert.ToString((int)(g.score * roll)), Convert.ToString(g.kills), Convert.ToString(g.bestCombo), Convert.ToString(g.perfects), Convert.ToString(acc) + "%", ArView.Clock(g.time) };
+        for (int i = 0; i < 6; i = i + 1) {
+            double cx = x + 40 + (i % 3) * 230; double cy = y + 140 + (i / 3) * 56;
+            G.RRect(cx, cy, 220, 46, 4, 0xFF111827);
+            G.Rect(cx, cy, 3, 46, i == 0 ? ArDraw.Gold : ArDraw.Cyan);
+            G.TextL(cx + 14, cy + 23, ks[i], ArDraw.Dim, 14, true);
+            G.TextR(cx + 208, cy + 23, vs[i], 0xFFFFFFFF, i == 0 ? 22 : 18, true);
+        }
+        // 裂晶与等级
+        double ey = y + 270;
+        G.RRect(x + 40, ey, w - 80, 74, 6, 0xFF0E1522);
+        ArDraw.Ngon(x + 70, ey + 37, 14, 4, 0, ArDraw.Violet);
+        G.TextL(x + 94, ey + 24, "获得裂晶", ArDraw.Dim, 14, true);
+        G.TextL(x + 94, ey + 50, "+" + Convert.ToString((int)(this.runEarned * roll)), 0xFFFFFFFF, 24, true);
+        int lvNow = this.meta.Level();
+        int x0 = ArMeta.XpFor(lvNow); int x1 = ArMeta.XpFor(lvNow + 1);
+        double f = (double)(this.meta.Xp() - x0) / Math.Max(1, x1 - x0);
+        G.TextL(x + 300, ey + 24, "等级 " + Convert.ToString(lvNow) + (lvNow > this.lvBefore ? "  升级！" : ""), lvNow > this.lvBefore ? ArDraw.Gold : ArDraw.Ink, 15, true);
+        ArDraw.Bar(x + 300, ey + 42, 380, 12, f * roll, ArDraw.Cyan, 0xFF1A2232);
+        G.TextR(x + w - 40, ey + 66, this.NextUnlock(), 0xFFFFB86B, 12, false);
+        // 成就与排名
+        double ay = ey + 90;
+        if (this.runAch.Count > 0) {
+            string s = "新成就：";
+            for (int i = 0; i < this.runAch.Count && i < 3; i = i + 1) { s = s + (i > 0 ? "、" : "") + ArData.achs[this.runAch[i]].name; }
+            if (this.runAch.Count > 3) { s = s + " 等 " + Convert.ToString(this.runAch.Count) + " 项"; }
+            G.TextC(G.W / 2, ay, s, ArDraw.Gold, 15, true);
+        } else if (g.mode == ArGame.MEndless) {
+            G.TextC(G.W / 2, ay, this.boardRank >= 0 ? "排行榜第 " + Convert.ToString(this.boardRank + 1) + " 名" : "未进入前 10", this.boardRank >= 0 ? ArDraw.Gold : ArDraw.Dim, 15, true);
+        } else {
+            G.TextC(G.W / 2, ay, "本图最远：第 " + Convert.ToString(this.meta.GetInt("bestWave" + Convert.ToString(g.map), 0)) + " 波", ArDraw.Dim, 14, false);
+        }
+        int nUp = 0;
+        for (int i = 0; i < ArData.ups.Count; i = i + 1) {
+            if (g.lv[i] == 0) { continue; }
+            double ux = x + 40 + nUp * 50; double uy = ay + 22;
+            if (ux > x + w - 90) { break; }
+            G.RRect(ux, uy, 44, 34, 4, 0xFF121A2A);
+            G.Rect(ux, uy, 44, 2, ArData.rarityColors[ArData.ups[i].rarity]);
+            ArDraw.Icon(i, ux + 15, uy + 17, 8, ArData.tagColors[ArData.ups[i].tag]);
+            G.TextL(ux + 28, uy + 17, Convert.ToString(g.lv[i]), ArDraw.Ink, 12, true);
+            nUp = nUp + 1;
+        }
+        if (nUp == 0) { G.TextC(G.W / 2, ay + 38, "本局构筑：尚未获得强化", ArDraw.Dim, 13, false); }
+        if (this.newBest || g.won) { ArDraw.Stamp(x + w - 90, y + 50, g.won ? "征服" : "新纪录", ArDraw.Gold, t - 1.4); }
+        if (ArDraw.Button(x + 40, y + h - 76, 220, 50, "返回菜单", ArDraw.Cyan, false, 17)) { this.Go(SMenu); }
+        if (g.mode != ArGame.MTutorial && ArDraw.Button(x + w - 260, y + h - 76, 220, 50, "再来一局 (R)", col, true, 17)) { this.Again(); }
+        if (g.mode == ArGame.MCampaign || g.mode == ArGame.MEndless) {
+            if (ArDraw.Button(x + w / 2 - 100, y + h - 76, 200, 50, "换装出战", ArDraw.Violet, false, 16)) { this.selMode = g.mode; this.Go(SSelect); }
+        }
+    }
+
+    void Again() {
+        ArGame g = this.g;
+        if (g.mode == ArGame.MDaily) { this.StartRun(ArGame.MDaily, 0, 0, 0, 1); }
+        else { this.StartRun(g.mode == ArGame.MTutorial ? ArGame.MCampaign : g.mode, this.selChar, this.selWeapon, this.selMap, 1); }
+    }
+
+    // 下一个解锁目标
+    string NextUnlock() {
+        int lv = this.meta.Level();
+        int best = -1; string label = ""; int cost = 1 << 30;
+        for (int i = 1; i < 4; i = i + 1) { CharDef d = ArData.chars[i]; if (!this.meta.CharOpen(i) && d.cost < cost) { cost = d.cost; label = "角色 " + d.name; best = d.level; } }
+        for (int i = 1; i < 5; i = i + 1) { WeaponDef d = ArData.weapons[i]; if (!this.meta.WeaponOpen(i) && d.cost < cost) { cost = d.cost; label = "武器 " + d.name; best = d.level; } }
+        for (int i = 1; i < 4; i = i + 1) { MapDef d = ArData.maps[i]; if (!this.meta.MapOpen(i) && d.cost < cost) { cost = d.cost; label = "地图 " + d.name; best = d.level; } }
+        if (label == "") { return "全部解锁 · 去冲击排行榜吧"; }
+        int need = cost - this.meta.Shards();
+        if (need <= 0 && lv >= best) { return "军械库可解锁：" + label; }
+        if (need > 0) { return "再得 " + Convert.ToString(need) + " 裂晶可解锁" + label; }
+        return label + " 需要等级 " + Convert.ToString(best);
+    }
+
+    void Toast(string s) { this.toast = s; this.toastT = 2.0; }
+    void DrawToast() {
+        double a = Math.Min(1, this.toastT * 3);
+        double w = G.Measure(this.toast, 16) + 40;
+        G.RRect(G.W / 2 - w / 2, 96, w, 34, 4, G.A(0xE0101828, a));
+        G.RStroke(G.W / 2 - w / 2, 96, w, 34, 4, G.A(ArDraw.Cyan, a), 1.2);
+        G.TextC(G.W / 2, 113, this.toast, G.A(0xFFFFFFFF, a), 16, true);
+    }
+
+    void DrawAchToast() {
+        if (this.achQueue.Count == 0) { return; }
+        AchDef d = ArData.achs[this.achQueue[0]];
+        double t = this.achT;
+        double slide = t < 0.3 ? Ease.OutCubic(t / 0.3) : (t > 2.8 ? 1 - (t - 2.8) / 0.4 : 1);
+        double w = 340; double h = 74;
+        double x = G.W + G.ox - (w + 20) * slide; double y = 100;
+        G.Shadow(x, y + 4, w, h, 8, 16, 0xA0000000);
+        G.RRect(x, y, w, h, 8, 0xF0141C2C);
+        G.RStroke(x, y, w, h, 8, ArDraw.Gold, 1.5);
+        ArDraw.Ngon(x + 36, y + 37, 20, 4, 0, ArDraw.Gold);
+        G.TextC(x + 36, y + 37, "★", 0xFF1A1206, 16, true);
+        G.TextL(x + 68, y + 20, "成就解锁 · +50 裂晶", ArDraw.Gold, 13, true);
+        G.TextL(x + 68, y + 42, d.name, 0xFFFFFFFF, 17, true);
+        ArDraw.Bar(x + 68, y + 58, w - 90, 5, Math.Min(1, t / 0.8), ArDraw.Gold, 0xFF2A2A1A);
+    }
+
+    public void Stop(GuiHost h) {
+        if (this.screen == SPlay && this.g.phase != ArGame.POver) { this.Bank(); }
+        this.meta.Save();
+    }
+
+    // ---------------- 巡演截图（可无头） ----------------
+    void Shot(string n) {
+        if (!Snap.Offscreen() && !this.headless) { Snap.Window(this.tour + "/" + n + ".png"); return; }
+        Canvas c = Snap.BeginOff(1280, 720);
+        this.Frame(c, 1280, 720);
+        Snap.EndOff(this.tour + "/" + n + ".zpx", 1280, 720);
+    }
+
+    void TourSeed() {
+        ArMeta m = this.meta;
+        m.SetInt("tutorial", 1);
+        m.SetInt("xp", 1500); m.SetInt("shards", 640); m.SetInt("shardsTotal", 1500);
+        m.Open("char", 1); m.Open("char", 2); m.Open("wpn", 1); m.Open("wpn", 2); m.Open("map", 1); m.Open("map", 2);
+        m.SetInt("perk0", 1);
+        m.SetInt("runs", 14); m.SetInt("kills", 1830); m.SetInt("perfects", 212); m.SetInt("wins", 1); m.SetInt("winMap0", 1); m.SetInt("winChar0", 1);
+        m.SetInt("boss0", 2); m.SetInt("boss1", 1); m.SetInt("bestCombo", 38); m.SetInt("skills", 64); m.SetInt("reflectKills", 77);
+        m.SetInt("bestWave0", 20); m.SetInt("bestScore0", 41800); m.SetInt("bestWave1", 12); m.SetInt("bestScore1", 18250); m.SetInt("bestWave2", 7); m.SetInt("bestScore2", 6400);
+        m.AddBoard(52400, 23, 0, 0, 20261125); m.AddBoard(38100, 19, 1, 1, 20261126); m.AddBoard(21950, 14, 2, 0, 20261126); m.AddBoard(9800, 9, 0, 2, 20261127);
+        m.Set("dailyHist", "20261127:12450;20261126:9800;20261125:15230");
+        m.CheckAch();
+        m.newAch.Clear();
+        m.Save();
+    }
+
+    void Tour(double dt) {
+        this.tourWait = this.tourWait - dt;
+        if (this.tourWait > 0) { return; }
+        int s = this.tourStep;
+        this.tourStep = this.tourStep + 1;
+        ArGame g = this.g;
+        if (s == 0) { this.TourSeed(); this.mx = 270; this.my = 300; this.tourWait = 1.0; }
+        else if (s == 1) { this.Shot("ar-01-menu"); this.selMode = ArGame.MCampaign; this.selChar = 1; this.selWeapon = 2; this.selMap = 1; this.Go(SSelect); this.mx = 1000; this.my = 640; this.tourWait = 0.6; }
+        else if (s == 2) { this.Shot("ar-02-select"); this.demo = false; this.StartRun(ArGame.MTutorial, 0, 0, 0, 1); this.tourWait = 0.3; }
+        else if (s == 3) { this.TutNext(); this.TutNext(); this.TutNext(); this.mx = g.px + 20; this.my = 200; this.tourWait = 0.8; }
+        else if (s == 4) { this.Shot("ar-03-tutorial"); this.demo = true; this.bot = new ArBot(2, 5); this.StartRun(ArGame.MCampaign, 0, 0, 0, 3); this.tourWait = 6.0; }
+        else if (s == 5) { this.Shot("ar-04-forge"); this.tourWait = 0.1; }
+        else if (s == 6) {
+            g.enemies.Clear(); g.bullets.Clear();
+            g.px = ArGame.AX + ArGame.AW / 2 - 220; g.py = ArGame.AY + ArGame.AH / 2 + 80; g.pvx = 0; g.pvy = 0;
+            Enemy e = g.Spawn(1, g.px + 260, g.py - 90);
+            g.EnemyShoot(g.px + 40, g.py - 11, Math.Atan2(11, -40), 240, 10, 8, 0);
+            g.parryCd = 0; this.demo = false; this.mx = e.x; this.my = e.y; this.parryPressed = true;
+            this.tourWait = 0.0;
+        }
+        else if (s == 7) { this.demo = true; this.tourWait = 0.12; }
+        else if (s == 8) { this.Shot("ar-05-parry"); this.StartRun(ArGame.MCampaign, 1, 2, 1, 6); g.lv[7] = 2; g.lv[8] = 1; g.lv[20] = 1; this.tourWait = 7.0; }
+        else if (s == 9) { this.Shot("ar-06-cryo"); this.StartRun(ArGame.MCampaign, 3, 3, 2, 5); g.lv[1] = 2; g.lv[12] = 1; this.tourWait = 8.0; }
+        else if (s == 10) { this.Shot("ar-07-storm-eye"); this.StartRun(ArGame.MEndless, 2, 4, 3, 7); g.stormT = 4.5; g.lv[2] = 2; this.tourWait = 6.2; }
+        else if (s == 11) { this.Shot("ar-08-storm"); this.StartRun(ArGame.MCampaign, 0, 1, 0, 5); this.tourWait = 9.5; }
+        else if (s == 12) { this.Shot("ar-09-frost-boss"); this.StartRun(ArGame.MCampaign, 2, 0, 1, 5); this.tourWait = 7.0; }
+        else if (s == 13) {
+            this.Shot("ar-10-blight-mother");
+            for (int i = 0; i < g.enemies.Count; i = i + 1) { g.enemies[i].dead = true; }
+            g.boss = null; g.toSpawn = 0; g.portals.Clear();
+            g.lv[0] = 2; g.lv[3] = 1; g.lv[4] = 1; g.lv[5] = 1;
+            this.tourWait = 1.5;
+        }
+        else if (s == 14) { g.offer[0] = 1; g.offer[1] = 17; g.offer[2] = 6; g.offerT = 2; this.mx = G.W / 2; this.my = 400; this.tourWait = 0.1; }
+        else if (s == 15) { this.Shot("ar-11-upgrade"); g.Choose(1); this.paused = true; this.mx = 640; this.my = 410; this.tourWait = 0.3; }
+        else if (s == 16) { this.Shot("ar-12-pause"); this.paused = false; g.hp = 0; g.deathKind = 1; g.deathHow = 1; this.tourWait = 3.2; }
+        else if (s == 17) { this.Shot("ar-13-results"); this.Go(SArmory); this.mx = 900; this.my = 330; this.tourWait = 0.6; }
+        else if (s == 18) { this.Shot("ar-14-armory"); this.meta.SetInt("bestCombo", 50); this.meta.CheckAch(); this.meta.Save(); this.Go(SAch); this.tourWait = 0.9; }
+        else if (s == 19) { this.Shot("ar-15-achievements"); this.Go(SBoard); this.tourWait = 3.5; }
+        else if (s == 20) { this.Shot("ar-16-board"); this.Go(SSettings); this.mx = 0; this.my = 0; this.tourWait = 0.6; }
+        else if (s == 21) { this.Shot("ar-17-settings"); this.confirm = 2; this.tourWait = 0.3; }
+        else if (s == 22) { this.Shot("ar-18-settings-confirm"); this.stopped = true; }
+    }
+}

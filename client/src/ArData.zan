@@ -1,0 +1,177 @@
+using System;
+using System.Collections.Generic;
+
+namespace Arena;
+
+// 全部静态内容定义：角色、武器、强化、地图、首领、成就、每日词条。
+public class CharDef {
+    public string name; public string role; public string passive; public string skill; public string skillDesc;
+    public int color; public double hp; public double speed; public int cost; public int level;
+    public CharDef(string n, string r, string p, string s, string sd, int col, double hp, double sp, int cost, int lv) {
+        this.name = n; this.role = r; this.passive = p; this.skill = s; this.skillDesc = sd;
+        this.color = col; this.hp = hp; this.speed = sp; this.cost = cost; this.level = lv;
+    }
+}
+
+public class WeaponDef {
+    public string name; public string desc; public double interval; public double dmg; public int count; public double spread;
+    public double speed; public double life; public int pierce; public int kind; public int cost; public int level; public int color;
+    public WeaponDef(string n, string d, int kind, double iv, double dmg, int count, double spread, double sp, double life, int pierce, int cost, int lv, int col) {
+        this.name = n; this.desc = d; this.kind = kind; this.interval = iv; this.dmg = dmg; this.count = count; this.spread = spread;
+        this.speed = sp; this.life = life; this.pierce = pierce; this.cost = cost; this.level = lv; this.color = col;
+    }
+}
+
+public class UpDef {
+    public string name; public string desc; public int tag; public int rarity; public int max; public int id;
+    public UpDef(string n, string d, int tag, int rarity, int max) { this.name = n; this.desc = d; this.tag = tag; this.rarity = rarity; this.max = max; }
+}
+
+public class MapDef {
+    public string name; public string desc; public string hazard; public int accent; public int floorTop; public int floorBot; public int dot; public int crack;
+    public int cost; public int level;
+    public MapDef(string n, string d, string hz, int accent, int ft, int fb, int dot, int crack, int cost, int lv) {
+        this.name = n; this.desc = d; this.hazard = hz; this.accent = accent; this.floorTop = ft; this.floorBot = fb; this.dot = dot; this.crack = crack;
+        this.cost = cost; this.level = lv;
+    }
+}
+
+public class AchDef {
+    public string name; public string desc; public string stat; public int target;
+    public AchDef(string n, string d, string s, int t) { this.name = n; this.desc = d; this.stat = s; this.target = t; }
+}
+
+public class PerkDef {
+    public string name; public string desc; public int max; public int baseCost;
+    public PerkDef(string n, string d, int m, int c) { this.name = n; this.desc = d; this.max = m; this.baseCost = c; }
+}
+
+public class ArData {
+    public const int TagFire = 0; public const int TagParry = 1; public const int TagMove = 2; public const int TagRift = 3; public const int TagLife = 4;
+    public const int UpSwap = 99;   // 换装卡
+
+    public static List<CharDef> chars;
+    public static List<WeaponDef> weapons;
+    public static List<UpDef> ups;
+    public static List<MapDef> maps;
+    public static List<AchDef> achs;
+    public static List<PerkDef> perks;
+    public static string[] tagNames;
+    public static int[] tagColors;
+    public static string[] resoDesc;
+    public static string[] rarityNames;
+    public static int[] rarityColors;
+    public static string[] bossNames;
+    public static string[] bossTitles;
+    public static string[] dailyMods;
+    public static string[] dailyModDesc;
+
+    public static void Init() {
+        if (ArData.chars != null) { return; }
+        ArData.chars = new List<CharDef>();
+        ArData.chars.Add(new CharDef("守望者", "均衡", "格挡窗口 +0.04 秒", "裂隙漩涡", "在准星处撕开漩涡，吸住敌群和敌弹，1.5 秒后坍缩爆炸", 0xFF38E1FF, 100, 290, 0, 1));
+        ArData.chars.Add(new CharDef("迅影", "机动", "冲刺耗能 -40%，生命 90", "影袭", "朝准星瞬身突进，沿途敌人受到重创，随后时间减慢 1 秒", 0xFFB57BFF, 90, 315, 300, 2));
+        ArData.chars.Add(new CharDef("堡垒", "坚守", "生命 130，移速 -12%，震退更强", "棱镜穹顶", "展开 4 秒护罩，进入的敌弹全部自动反射，近身敌人被推开", 0xFFFFB84D, 130, 255, 500, 3));
+        ArData.chars.Add(new CharDef("回响", "召唤", "反射弹分裂为 3 发，击杀充能 +20%", "回响阵列", "召唤 2 架环绕无人机 8 秒，自动射击最近的敌人", 0xFF5BF0A0, 100, 290, 800, 5));
+
+        ArData.weapons = new List<WeaponDef>();
+        ArData.weapons.Add(new WeaponDef("脉冲步枪", "稳定连射，适合任何构筑", 0, 0.14, 10, 1, 0.03, 920, 1.2, 0, 0, 1, 0xFF38E1FF));
+        ArData.weapons.Add(new WeaponDef("散裂炮", "近距离 6 发霰弹，击退强", 1, 0.55, 9, 6, 0.55, 780, 0.42, 0, 150, 1, 0xFFFF9A3D));
+        ArData.weapons.Add(new WeaponDef("棱光矛", "高伤穿透长矛，射速慢", 2, 0.62, 40, 1, 0.0, 1500, 1.0, 4, 250, 2, 0xFFFFE27A));
+        ArData.weapons.Add(new WeaponDef("蜂群发射器", "自动追踪的小型飞弹", 3, 0.34, 9, 2, 0.6, 520, 2.2, 0, 350, 3, 0xFF5BF0A0));
+        ArData.weapons.Add(new WeaponDef("弧光发生器", "瞬间命中并在敌人间连锁跳跃", 4, 0.30, 13, 1, 0.0, 0, 0, 2, 450, 4, 0xFFB57BFF));
+
+        ArData.ups = new List<UpDef>();
+        ArData.ups.Add(new UpDef("速射", "射击间隔 -15%", 0, 0, 5));
+        ArData.ups.Add(new UpDef("高能弹头", "所有伤害 +20%", 0, 0, 5));
+        ArData.ups.Add(new UpDef("扩散", "每次多射出 1 发（弧光：多连锁 1 次）", 0, 1, 3));
+        ArData.ups.Add(new UpDef("穿透弹芯", "子弹多穿透 1 个敌人", 0, 0, 3));
+        ArData.ups.Add(new UpDef("宽限格挡", "格挡窗口 +0.04 秒，范围 +8", 1, 0, 3));
+        ArData.ups.Add(new UpDef("反射增幅", "反射弹伤害 +80%", 1, 0, 3));
+        ArData.ups.Add(new UpDef("镜像回收", "完美格挡回复 4 点生命", 1, 1, 2));
+        ArData.ups.Add(new UpDef("冲击冲刺", "冲刺结束时释放震波", 2, 1, 3));
+        ArData.ups.Add(new UpDef("疾行", "移速 +10%，耐力回复 +25%", 2, 0, 3));
+        ArData.ups.Add(new UpDef("残影", "冲刺后 1 秒内伤害 +50%", 2, 1, 2));
+        ArData.ups.Add(new UpDef("裂隙共鸣", "技能充能 +35%", 3, 0, 3));
+        ArData.ups.Add(new UpDef("余震", "技能结束时追加一次冲击", 3, 1, 2));
+        ArData.ups.Add(new UpDef("汲取", "每次击杀回复 2 点生命", 4, 0, 3));
+        ArData.ups.Add(new UpDef("强化外壳", "生命上限 +25 并回满", 4, 0, 4));
+        ArData.ups.Add(new UpDef("护盾发生器", "每波开始获得 25 点护盾", 4, 1, 2));
+        ArData.ups.Add(new UpDef("双生弹", "每次射击额外复制一轮", 0, 2, 1));
+        ArData.ups.Add(new UpDef("时滞格挡", "完美格挡让时间减慢 0.8 秒", 1, 2, 1));
+        ArData.ups.Add(new UpDef("爆裂反射", "反射弹命中时爆炸", 1, 2, 1));
+        ArData.ups.Add(new UpDef("不屈", "受到致命伤时以 50% 生命复活一次", 4, 2, 1));
+        ArData.ups.Add(new UpDef("裂隙之心", "技能条每秒自动充能 3%", 3, 2, 1));
+        ArData.ups.Add(new UpDef("相位冲刺", "冲刺穿过敌人造成伤害", 2, 2, 1));
+        for (int i = 0; i < ArData.ups.Count; i = i + 1) { ArData.ups[i].id = i; }
+
+        ArData.tagNames = new string[] { "火力", "格挡", "机动", "裂隙", "生存" };
+        ArData.tagColors = new int[] { 0xFFFF6B5A, 0xFFFFD34D, 0xFF38E1FF, 0xFFB57BFF, 0xFF5BF0A0 };
+        ArData.resoDesc = new string[] { "每第 5 发子弹暴击 ×3", "完美格挡释放震波", "冲刺留下灼烧轨迹", "释放技能后返还 25% 充能", "每秒回复 1.5 点生命" };
+        ArData.rarityNames = new string[] { "普通", "稀有", "史诗" };
+        ArData.rarityColors = new int[] { 0xFF9FB0CC, 0xFF38A8FF, 0xFFE070FF };
+
+        ArData.maps = new List<MapDef>();
+        ArData.maps.Add(new MapDef("霓虹熔炉", "五根柱子的开阔场地，适合熟悉节奏", "无特殊地形", 0xFF38E1FF, 0xF0121A2A, 0xF00B101B, 0xFF223049, 0xFFB57BFF, 0, 1));
+        ArData.maps.Add(new MapDef("冰晶回廊", "长墙切出走廊，冰面让人打滑", "冰面：加速与刹车都变慢", 0xFF9FE8FF, 0xF0142236, 0xF00C1626, 0xFF2A4566, 0xFFCFF4FF, 200, 2));
+        ArData.maps.Add(new MapDef("毒蚀沼地", "零散的石柱和三片毒池", "毒池：每秒 9 点伤害并减速", 0xFF7CFF6B, 0xF0121E16, 0xF00A120C, 0xFF20382A, 0xFF7CFF6B, 350, 3));
+        ArData.maps.Add(new MapDef("风暴核心", "四角立柱，中央定时扫射雷束", "雷束：预警 1.2 秒后旋转扫过", 0xFFFFB84D, 0xF0201810, 0xF0120D08, 0xFF3A2C1A, 0xFFFFB84D, 500, 4));
+
+        ArData.bossNames = new string[] { "裂谷守卫", "霜棱巨像", "腐蚀母巢", "风暴之眼" };
+        ArData.bossTitles = new string[] { "环形弹幕 · 螺旋连射 · 召唤", "扇形冰锥 · 震地冲击环", "毒液投掷 · 孵化裂殖", "瞬移 · 旋转雷束 · 追踪球" };
+
+        ArData.perks = new List<PerkDef>();
+        ArData.perks.Add(new PerkDef("加固骨架", "开局生命上限 +10", 3, 120));
+        ArData.perks.Add(new PerkDef("命运骰", "强化选择时多 1 次重掷", 2, 180));
+        ArData.perks.Add(new PerkDef("裂晶磁吸", "裂晶收益 +15%", 3, 150));
+        ArData.perks.Add(new PerkDef("先手馈赠", "开局获得 1 项普通强化", 1, 400));
+
+        ArData.dailyMods = new string[] { "狂潮", "玻璃大炮", "镜之日", "疾风", "富矿" };
+        ArData.dailyModDesc = new string[] { "敌人数量 +40%", "伤害 ×2，生命减半", "反射弹伤害 ×2", "所有单位速度 +20%", "裂晶收益 ×2" };
+
+        ArData.achs = new List<AchDef>();
+        ArData.achs.Add(new AchDef("初次登场", "完成第一局", "runs", 1));
+        ArData.achs.Add(new AchDef("百人斩", "累计击杀 500 个敌人", "kills", 500));
+        ArData.achs.Add(new AchDef("千人斩", "累计击杀 3000 个敌人", "kills", 3000));
+        ArData.achs.Add(new AchDef("镜面", "累计完美格挡 50 次", "perfects", 50));
+        ArData.achs.Add(new AchDef("镜之大师", "累计完美格挡 500 次", "perfects", 500));
+        ArData.achs.Add(new AchDef("反戈一击", "用反射弹击杀 100 个敌人", "reflectKills", 100));
+        ArData.achs.Add(new AchDef("守卫陨落", "击败裂谷守卫", "boss0", 1));
+        ArData.achs.Add(new AchDef("碎冰", "击败霜棱巨像", "boss1", 1));
+        ArData.achs.Add(new AchDef("净化", "击败腐蚀母巢", "boss2", 1));
+        ArData.achs.Add(new AchDef("风暴平息", "击败风暴之眼", "boss3", 1));
+        ArData.achs.Add(new AchDef("熔炉征服者", "在霓虹熔炉通关征程", "winMap0", 1));
+        ArData.achs.Add(new AchDef("冰原征服者", "在冰晶回廊通关征程", "winMap1", 1));
+        ArData.achs.Add(new AchDef("沼地征服者", "在毒蚀沼地通关征程", "winMap2", 1));
+        ArData.achs.Add(new AchDef("风暴征服者", "在风暴核心通关征程", "winMap3", 1));
+        ArData.achs.Add(new AchDef("全员出击", "用 4 名角色各通关一次", "winChars", 4));
+        ArData.achs.Add(new AchDef("连击狂潮", "单局达成 50 连击", "bestCombo", 50));
+        ArData.achs.Add(new AchDef("无尽深渊", "无尽模式到达第 25 波", "endlessWave", 25));
+        ArData.achs.Add(new AchDef("每日一战", "完成 3 次每日挑战", "dailies", 3));
+        ArData.achs.Add(new AchDef("收藏家", "解锁全部 5 把武器", "weapons", 5));
+        ArData.achs.Add(new AchDef("技能大师", "累计释放角色技能 100 次", "skills", 100));
+        ArData.achs.Add(new AchDef("毫发无伤", "第 5 波之后整波不受伤", "noHitWaves", 1));
+        ArData.achs.Add(new AchDef("裂晶富翁", "累计获得 5000 裂晶", "shardsTotal", 5000));
+        ArData.achs.Add(new AchDef("构筑师", "单局激活一组共鸣", "resonance", 1));
+        ArData.achs.Add(new AchDef("史诗收藏", "单局获得 3 项史诗强化", "epicRun", 3));
+        ArData.achs.Add(new AchDef("爆破专家", "让爆裂体炸死 30 个其他敌人", "bomberKills", 30));
+    }
+
+    public static int EnemyColor(int kind) {
+        if (kind == 0) { return 0xFFFF4D5E; }
+        if (kind == 1) { return 0xFFC86BFF; }
+        if (kind == 2) { return 0xFFFF9A3D; }
+        if (kind == 3 || kind == 4) { return 0xFF5BF0A0; }
+        if (kind == 5) { return 0xFFFF4D8D; }
+        if (kind == 6) { return 0xFF9FE8FF; }
+        if (kind == 7) { return 0xFF8CFF4D; }
+        if (kind == 8) { return 0xFFFFB84D; }
+        if (kind == 9) { return 0xFFFF7A2E; }
+        return 0xFF6FA8FF;
+    }
+    public static string EnemyName(int kind) {
+        string[] n = new string[] { "突刺", "棱射手", "壁垒", "裂殖", "幼体", "裂谷守卫", "霜棱巨像", "腐蚀母巢", "风暴之眼", "爆裂体", "盾卫" };
+        return n[kind];
+    }
+    public static bool IsBoss(int kind) { return kind >= 5 && kind <= 8; }
+}

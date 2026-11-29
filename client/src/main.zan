@@ -1,14 +1,31 @@
 using System;
 using Game.Foundation.Gui;
+using Arena;
 
-// 裂谷竞技 · ARENA 入口：建宿主 → 跑主循环。
-//
-// 玩法在 ArenaGame（纯逻辑）、渲染在 ArenaView、输入在 ArenaApp；
-// 这里只负责把窗口和主循环接起来。
-public class ArenaProgram {
+public class ArMain {
     static void Main() {
-        ArenaApp app = new ArenaApp();
-        GuiHost host = new GuiHost("裂谷竞技 · ARENA", 960, 600, 16);
-        host.Run(app);
+        string st = Environment.GetEnvironmentVariable("ARENA_SELFTEST");
+        if (st != null && st != "") { ArTest.Run(); return; }
+        string sim = Environment.GetEnvironmentVariable("ARENA_SIM");
+        if (sim != null && sim != "") {
+            string lv = Environment.GetEnvironmentVariable("ARENA_SIM_LEVEL");
+            int level = lv != null && lv != "" ? Convert.ToInt32(lv) : 1;
+            string md = Environment.GetEnvironmentVariable("ARENA_SIM_MODE");
+            ArSim.Run(Convert.ToInt32(sim), level, md != null && md != "" ? Convert.ToInt32(md) : 0);
+            return;
+        }
+        string smoke = Environment.GetEnvironmentVariable("ARENA_SMOKE");
+        string tour = Environment.GetEnvironmentVariable("ARENA_TOUR");
+        if ((smoke != null && smoke != "") || (tour != null && tour != "")) {
+            // 无头：不开窗口，按固定步长直接跑逻辑；巡演截图走离屏画布
+            ArApp app = new ArApp();
+            app.headless = true;
+            app.Init();
+            int guard = 0;
+            while (!app.stopped && guard < 1000000) { app.Step(null, 1.0 / 60.0); guard = guard + 1; }
+            return;
+        }
+        GuiHost host = new GuiHost("裂谷竞技", 1280, 720, 16);
+        host.Run(new ArApp());
     }
 }
