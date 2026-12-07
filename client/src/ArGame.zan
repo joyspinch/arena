@@ -326,7 +326,7 @@ public class ArGame {
                 this.undyingUsed = true;
                 this.hp = this.maxHp * 0.5; this.iframes = 1.5;
                 this.fx.Flash(0xFF5BF0A0, 0.9); this.fx.Shake(10);
-                this.fx.Text(this.px, this.py - 40, "不屈！", 0xFF5BF0A0, 28);
+                this.fx.Text(this.px, this.py - 40, Tr.T("fx.undying", "不屈！"), 0xFF5BF0A0, 28);
                 this.Shockwave(this.px, this.py, 160, 40);
                 ArAudio.Upgrade();
             } else {
@@ -1433,7 +1433,7 @@ public class ArGame {
         ArAudio.Upgrade();
         if (this.ResoCount() > before) {
             this.resoShown = true;
-            this.fx.Text(this.px, this.py - 50, "共鸣激活！", 0xFFFFE27A, 30);
+            this.fx.Text(this.px, this.py - 50, Tr.T("fx.reso", "共鸣激活！"), 0xFFFFE27A, 30);
             this.fx.Flash(0xFFFFE27A, 0.5);
         }
         this.phase = PPlay;

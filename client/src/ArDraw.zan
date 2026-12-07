@@ -117,9 +117,20 @@ public class ArDraw {
             G.Line(ArDraw.tx[i], ArDraw.ty[i], ArDraw.tx[j], ArDraw.ty[j], edge, hov ? 2 : 1.4);
         }
         if (hov) { G.Rect(x + 4, y + h / 2 - 7, 3, 14, accent); }
-        G.TextC(x + w / 2, y + h / 2, label, primary || hov ? 0xFFFFFFFF : Ink, size, true);
+        G.TextC(x + w / 2, y + h / 2, label, primary || hov ? 0xFFFFFFFF : Ink, Tr.Fit(label, w - 22, size, Math.Min(size, 10)), true);
         if (hov && Ui.clicked) { Ui.clicked = false; ArAudio.Button(); return true; }
         return false;
+    }
+
+    // 单行文字：放不下就缩字号（外文通常更长）
+    public static void TextFitL(double x, double cy, string s, int col, double size, double maxW, bool bold) {
+        G.TextL(x, cy, s, col, Tr.Fit(s, maxW, size, Math.Min(size, 9)), bold);
+    }
+    public static void TextFitC(double cx, double cy, string s, int col, double size, double maxW, bool bold) {
+        G.TextC(cx, cy, s, col, Tr.Fit(s, maxW, size, Math.Min(size, 9)), bold);
+    }
+    public static void TextFitR(double rx, double cy, string s, int col, double size, double maxW, bool bold) {
+        G.TextR(rx, cy, s, col, Tr.Fit(s, maxW, size, Math.Min(size, 9)), bold);
     }
 
     public static void Bar(double x, double y, double w, double h, double frac, int col, int back) {
@@ -278,12 +289,13 @@ public class ArDraw {
     public static void Stamp(double cx, double cy, string text, int col, double t) {
         if (t <= 0) { return; }
         double sc = t < 0.2 ? 2.4 - 1.4 * Ease.OutCubic(t / 0.2) : 1;
-        double w = G.Measure(text, 22) + 36;
+        double fs = Tr.Fit(text, 170, 22, 12);
+        double w = G.Measure(text, fs) + 36;
         if (G.PushBox(cx, cy, w + 20, 70, sc, -12, Math.Min(1, t * 5))) {
             G.RRect(10, 10, w, 50, 6, G.A(col, 0.18));
             G.RStroke(10, 10, w, 50, 6, col, 3);
             G.RStroke(15, 15, w - 10, 40, 4, G.A(col, 0.5), 1.5);
-            G.TextC(10 + w / 2, 35, text, col, 22, true);
+            G.TextC(10 + w / 2, 35, text, col, fs, true);
             G.PopBox();
         }
     }
@@ -292,10 +304,10 @@ public class ArDraw {
     public static int Stepper(double x, double y, double w, string label, string value, int accent) {
         G.RRect(x, y, w, 44, 4, 0xFF111827);
         G.Rect(x, y, 3, 44, accent);
-        G.TextL(x + 16, y + 22, label, ArDraw.Ink, 16, true);
+        ArDraw.TextFitL(x + 16, y + 22, label, ArDraw.Ink, 16, w - 220, true);
         int r = 0;
         if (ArDraw.Button(x + w - 190, y + 6, 40, 32, "<", accent, false, 14)) { r = -1; }
-        G.TextC(x + w - 105, y + 22, value, 0xFFFFFFFF, 16, true);
+        G.TextC(x + w - 105, y + 22, value, 0xFFFFFFFF, Tr.Fit(value, 84, 16, 10), true);
         if (ArDraw.Button(x + w - 60, y + 6, 40, 32, ">", accent, false, 14)) { r = 1; }
         return r;
     }

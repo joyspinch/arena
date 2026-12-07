@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Kit;
 
 namespace Arena;
 
@@ -66,95 +67,98 @@ public class ArData {
     public static string[] dailyMods;
     public static string[] dailyModDesc;
 
+    // 切换语言后重建（名字与描述都走 Tr.T）
+    public static void Reload() { ArData.chars = null; ArData.Init(); }
+
     public static void Init() {
         if (ArData.chars != null) { return; }
         ArData.chars = new List<CharDef>();
-        ArData.chars.Add(new CharDef("守望者", "均衡", "格挡窗口 +0.04 秒", "裂隙漩涡", "在准星处撕开漩涡，吸住敌群和敌弹，1.5 秒后坍缩爆炸", 0xFF38E1FF, 100, 290, 0, 1));
-        ArData.chars.Add(new CharDef("迅影", "机动", "冲刺耗能 -40%，生命 90", "影袭", "朝准星瞬身突进，沿途敌人受到重创，随后时间减慢 1 秒", 0xFFB57BFF, 90, 315, 300, 2));
-        ArData.chars.Add(new CharDef("堡垒", "坚守", "生命 130，移速 -12%，震退更强", "棱镜穹顶", "展开 4 秒护罩，进入的敌弹全部自动反射，近身敌人被推开", 0xFFFFB84D, 130, 255, 500, 3));
-        ArData.chars.Add(new CharDef("回响", "召唤", "反射弹分裂为 3 发，击杀充能 +20%", "回响阵列", "召唤 2 架环绕无人机 8 秒，自动射击最近的敌人", 0xFF5BF0A0, 100, 290, 800, 5));
+        ArData.chars.Add(new CharDef(Tr.T("char.0.name", "守望者"), Tr.T("char.0.role", "均衡"), Tr.T("char.0.passive", "格挡窗口 +0.04 秒"), Tr.T("char.0.skill", "裂隙漩涡"), Tr.T("char.0.skillDesc", "在准星处撕开漩涡，吸住敌群和敌弹，1.5 秒后坍缩爆炸"), 0xFF38E1FF, 100, 290, 0, 1));
+        ArData.chars.Add(new CharDef(Tr.T("char.1.name", "迅影"), Tr.T("char.1.role", "机动"), Tr.T("char.1.passive", "冲刺耗能 -40%，生命 90"), Tr.T("char.1.skill", "影袭"), Tr.T("char.1.skillDesc", "朝准星瞬身突进，沿途敌人受到重创，随后时间减慢 1 秒"), 0xFFB57BFF, 90, 315, 300, 2));
+        ArData.chars.Add(new CharDef(Tr.T("char.2.name", "堡垒"), Tr.T("char.2.role", "坚守"), Tr.T("char.2.passive", "生命 130，移速 -12%，震退更强"), Tr.T("char.2.skill", "棱镜穹顶"), Tr.T("char.2.skillDesc", "展开 4 秒护罩，进入的敌弹全部自动反射，近身敌人被推开"), 0xFFFFB84D, 130, 255, 500, 3));
+        ArData.chars.Add(new CharDef(Tr.T("char.3.name", "回响"), Tr.T("char.3.role", "召唤"), Tr.T("char.3.passive", "反射弹分裂为 3 发，击杀充能 +20%"), Tr.T("char.3.skill", "回响阵列"), Tr.T("char.3.skillDesc", "召唤 2 架环绕无人机 8 秒，自动射击最近的敌人"), 0xFF5BF0A0, 100, 290, 800, 5));
 
         ArData.weapons = new List<WeaponDef>();
-        ArData.weapons.Add(new WeaponDef("脉冲步枪", "稳定连射，适合任何构筑", 0, 0.14, 10, 1, 0.03, 920, 1.2, 0, 0, 1, 0xFF38E1FF));
-        ArData.weapons.Add(new WeaponDef("散裂炮", "近距离 6 发霰弹，击退强", 1, 0.55, 9, 6, 0.55, 780, 0.42, 0, 150, 1, 0xFFFF9A3D));
-        ArData.weapons.Add(new WeaponDef("棱光矛", "高伤穿透长矛，射速慢", 2, 0.62, 40, 1, 0.0, 1500, 1.0, 4, 250, 2, 0xFFFFE27A));
-        ArData.weapons.Add(new WeaponDef("蜂群发射器", "自动追踪的小型飞弹", 3, 0.34, 9, 2, 0.6, 520, 2.2, 0, 350, 3, 0xFF5BF0A0));
-        ArData.weapons.Add(new WeaponDef("弧光发生器", "瞬间命中并在敌人间连锁跳跃", 4, 0.30, 13, 1, 0.0, 0, 0, 2, 450, 4, 0xFFB57BFF));
+        ArData.weapons.Add(new WeaponDef(Tr.T("wpn.0.name", "脉冲步枪"), Tr.T("wpn.0.desc", "稳定连射，适合任何构筑"), 0, 0.14, 10, 1, 0.03, 920, 1.2, 0, 0, 1, 0xFF38E1FF));
+        ArData.weapons.Add(new WeaponDef(Tr.T("wpn.1.name", "散裂炮"), Tr.T("wpn.1.desc", "近距离 6 发霰弹，击退强"), 1, 0.55, 9, 6, 0.55, 780, 0.42, 0, 150, 1, 0xFFFF9A3D));
+        ArData.weapons.Add(new WeaponDef(Tr.T("wpn.2.name", "棱光矛"), Tr.T("wpn.2.desc", "高伤穿透长矛，射速慢"), 2, 0.62, 40, 1, 0.0, 1500, 1.0, 4, 250, 2, 0xFFFFE27A));
+        ArData.weapons.Add(new WeaponDef(Tr.T("wpn.3.name", "蜂群发射器"), Tr.T("wpn.3.desc", "自动追踪的小型飞弹"), 3, 0.34, 9, 2, 0.6, 520, 2.2, 0, 350, 3, 0xFF5BF0A0));
+        ArData.weapons.Add(new WeaponDef(Tr.T("wpn.4.name", "弧光发生器"), Tr.T("wpn.4.desc", "瞬间命中并在敌人间连锁跳跃"), 4, 0.30, 13, 1, 0.0, 0, 0, 2, 450, 4, 0xFFB57BFF));
 
         ArData.ups = new List<UpDef>();
-        ArData.ups.Add(new UpDef("速射", "射击间隔 -15%", 0, 0, 5));
-        ArData.ups.Add(new UpDef("高能弹头", "所有伤害 +20%", 0, 0, 5));
-        ArData.ups.Add(new UpDef("扩散", "每次多射出 1 发（弧光：多连锁 1 次）", 0, 1, 3));
-        ArData.ups.Add(new UpDef("穿透弹芯", "子弹多穿透 1 个敌人", 0, 0, 3));
-        ArData.ups.Add(new UpDef("宽限格挡", "格挡窗口 +0.04 秒，范围 +8", 1, 0, 3));
-        ArData.ups.Add(new UpDef("反射增幅", "反射弹伤害 +80%", 1, 0, 3));
-        ArData.ups.Add(new UpDef("镜像回收", "完美格挡回复 4 点生命", 1, 1, 2));
-        ArData.ups.Add(new UpDef("冲击冲刺", "冲刺结束时释放震波", 2, 1, 3));
-        ArData.ups.Add(new UpDef("疾行", "移速 +10%，耐力回复 +25%", 2, 0, 3));
-        ArData.ups.Add(new UpDef("残影", "冲刺后 1 秒内伤害 +50%", 2, 1, 2));
-        ArData.ups.Add(new UpDef("裂隙共鸣", "技能充能 +35%", 3, 0, 3));
-        ArData.ups.Add(new UpDef("余震", "技能结束时追加一次冲击", 3, 1, 2));
-        ArData.ups.Add(new UpDef("汲取", "每次击杀回复 2 点生命", 4, 0, 3));
-        ArData.ups.Add(new UpDef("强化外壳", "生命上限 +25 并回满", 4, 0, 4));
-        ArData.ups.Add(new UpDef("护盾发生器", "每波开始获得 25 点护盾", 4, 1, 2));
-        ArData.ups.Add(new UpDef("双生弹", "每次射击额外复制一轮", 0, 2, 1));
-        ArData.ups.Add(new UpDef("时滞格挡", "完美格挡让时间减慢 0.8 秒", 1, 2, 1));
-        ArData.ups.Add(new UpDef("爆裂反射", "反射弹命中时爆炸", 1, 2, 1));
-        ArData.ups.Add(new UpDef("不屈", "受到致命伤时以 50% 生命复活一次", 4, 2, 1));
-        ArData.ups.Add(new UpDef("裂隙之心", "技能条每秒自动充能 3%", 3, 2, 1));
-        ArData.ups.Add(new UpDef("相位冲刺", "冲刺穿过敌人造成伤害", 2, 2, 1));
+        ArData.ups.Add(new UpDef(Tr.T("up.0.name", "速射"), Tr.T("up.0.desc", "射击间隔 -15%"), 0, 0, 5));
+        ArData.ups.Add(new UpDef(Tr.T("up.1.name", "高能弹头"), Tr.T("up.1.desc", "所有伤害 +20%"), 0, 0, 5));
+        ArData.ups.Add(new UpDef(Tr.T("up.2.name", "扩散"), Tr.T("up.2.desc", "每次多射出 1 发（弧光：多连锁 1 次）"), 0, 1, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.3.name", "穿透弹芯"), Tr.T("up.3.desc", "子弹多穿透 1 个敌人"), 0, 0, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.4.name", "宽限格挡"), Tr.T("up.4.desc", "格挡窗口 +0.04 秒，范围 +8"), 1, 0, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.5.name", "反射增幅"), Tr.T("up.5.desc", "反射弹伤害 +80%"), 1, 0, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.6.name", "镜像回收"), Tr.T("up.6.desc", "完美格挡回复 4 点生命"), 1, 1, 2));
+        ArData.ups.Add(new UpDef(Tr.T("up.7.name", "冲击冲刺"), Tr.T("up.7.desc", "冲刺结束时释放震波"), 2, 1, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.8.name", "疾行"), Tr.T("up.8.desc", "移速 +10%，耐力回复 +25%"), 2, 0, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.9.name", "残影"), Tr.T("up.9.desc", "冲刺后 1 秒内伤害 +50%"), 2, 1, 2));
+        ArData.ups.Add(new UpDef(Tr.T("up.10.name", "裂隙共鸣"), Tr.T("up.10.desc", "技能充能 +35%"), 3, 0, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.11.name", "余震"), Tr.T("up.11.desc", "技能结束时追加一次冲击"), 3, 1, 2));
+        ArData.ups.Add(new UpDef(Tr.T("up.12.name", "汲取"), Tr.T("up.12.desc", "每次击杀回复 2 点生命"), 4, 0, 3));
+        ArData.ups.Add(new UpDef(Tr.T("up.13.name", "强化外壳"), Tr.T("up.13.desc", "生命上限 +25 并回满"), 4, 0, 4));
+        ArData.ups.Add(new UpDef(Tr.T("up.14.name", "护盾发生器"), Tr.T("up.14.desc", "每波开始获得 25 点护盾"), 4, 1, 2));
+        ArData.ups.Add(new UpDef(Tr.T("up.15.name", "双生弹"), Tr.T("up.15.desc", "每次射击额外复制一轮"), 0, 2, 1));
+        ArData.ups.Add(new UpDef(Tr.T("up.16.name", "时滞格挡"), Tr.T("up.16.desc", "完美格挡让时间减慢 0.8 秒"), 1, 2, 1));
+        ArData.ups.Add(new UpDef(Tr.T("up.17.name", "爆裂反射"), Tr.T("up.17.desc", "反射弹命中时爆炸"), 1, 2, 1));
+        ArData.ups.Add(new UpDef(Tr.T("up.18.name", "不屈"), Tr.T("up.18.desc", "受到致命伤时以 50% 生命复活一次"), 4, 2, 1));
+        ArData.ups.Add(new UpDef(Tr.T("up.19.name", "裂隙之心"), Tr.T("up.19.desc", "技能条每秒自动充能 3%"), 3, 2, 1));
+        ArData.ups.Add(new UpDef(Tr.T("up.20.name", "相位冲刺"), Tr.T("up.20.desc", "冲刺穿过敌人造成伤害"), 2, 2, 1));
         for (int i = 0; i < ArData.ups.Count; i = i + 1) { ArData.ups[i].id = i; }
 
-        ArData.tagNames = new string[] { "火力", "格挡", "机动", "裂隙", "生存" };
+        ArData.tagNames = new string[] { Tr.T("tag.0", "火力"), Tr.T("tag.1", "格挡"), Tr.T("tag.2", "机动"), Tr.T("tag.3", "裂隙"), Tr.T("tag.4", "生存") };
         ArData.tagColors = new int[] { 0xFFFF6B5A, 0xFFFFD34D, 0xFF38E1FF, 0xFFB57BFF, 0xFF5BF0A0 };
-        ArData.resoDesc = new string[] { "每第 5 发子弹暴击 ×3", "完美格挡释放震波", "冲刺留下灼烧轨迹", "释放技能后返还 25% 充能", "每秒回复 1.5 点生命" };
-        ArData.rarityNames = new string[] { "普通", "稀有", "史诗" };
+        ArData.resoDesc = new string[] { Tr.T("reso.0", "每第 5 发子弹暴击 ×3"), Tr.T("reso.1", "完美格挡释放震波"), Tr.T("reso.2", "冲刺留下灼烧轨迹"), Tr.T("reso.3", "释放技能后返还 25% 充能"), Tr.T("reso.4", "每秒回复 1.5 点生命") };
+        ArData.rarityNames = new string[] { Tr.T("rarity.0", "普通"), Tr.T("rarity.1", "稀有"), Tr.T("rarity.2", "史诗") };
         ArData.rarityColors = new int[] { 0xFF9FB0CC, 0xFF38A8FF, 0xFFE070FF };
 
         ArData.maps = new List<MapDef>();
-        ArData.maps.Add(new MapDef("霓虹熔炉", "五根柱子的开阔场地，适合熟悉节奏", "无特殊地形", 0xFF38E1FF, 0xF0121A2A, 0xF00B101B, 0xFF223049, 0xFFB57BFF, 0, 1));
-        ArData.maps.Add(new MapDef("冰晶回廊", "长墙切出走廊，冰面让人打滑", "冰面：加速与刹车都变慢", 0xFF9FE8FF, 0xF0142236, 0xF00C1626, 0xFF2A4566, 0xFFCFF4FF, 200, 2));
-        ArData.maps.Add(new MapDef("毒蚀沼地", "零散的石柱和三片毒池", "毒池：每秒 9 点伤害并减速", 0xFF7CFF6B, 0xF0121E16, 0xF00A120C, 0xFF20382A, 0xFF7CFF6B, 350, 3));
-        ArData.maps.Add(new MapDef("风暴核心", "四角立柱，中央定时扫射雷束", "雷束：预警 1.2 秒后旋转扫过", 0xFFFFB84D, 0xF0201810, 0xF0120D08, 0xFF3A2C1A, 0xFFFFB84D, 500, 4));
+        ArData.maps.Add(new MapDef(Tr.T("map.0.name", "霓虹熔炉"), Tr.T("map.0.desc", "五根柱子的开阔场地，适合熟悉节奏"), Tr.T("map.0.hazard", "无特殊地形"), 0xFF38E1FF, 0xF0121A2A, 0xF00B101B, 0xFF223049, 0xFFB57BFF, 0, 1));
+        ArData.maps.Add(new MapDef(Tr.T("map.1.name", "冰晶回廊"), Tr.T("map.1.desc", "长墙切出走廊，冰面让人打滑"), Tr.T("map.1.hazard", "冰面：加速与刹车都变慢"), 0xFF9FE8FF, 0xF0142236, 0xF00C1626, 0xFF2A4566, 0xFFCFF4FF, 200, 2));
+        ArData.maps.Add(new MapDef(Tr.T("map.2.name", "毒蚀沼地"), Tr.T("map.2.desc", "零散的石柱和三片毒池"), Tr.T("map.2.hazard", "毒池：每秒 9 点伤害并减速"), 0xFF7CFF6B, 0xF0121E16, 0xF00A120C, 0xFF20382A, 0xFF7CFF6B, 350, 3));
+        ArData.maps.Add(new MapDef(Tr.T("map.3.name", "风暴核心"), Tr.T("map.3.desc", "四角立柱，中央定时扫射雷束"), Tr.T("map.3.hazard", "雷束：预警 1.2 秒后旋转扫过"), 0xFFFFB84D, 0xF0201810, 0xF0120D08, 0xFF3A2C1A, 0xFFFFB84D, 500, 4));
 
-        ArData.bossNames = new string[] { "裂谷守卫", "霜棱巨像", "腐蚀母巢", "风暴之眼" };
-        ArData.bossTitles = new string[] { "环形弹幕 · 螺旋连射 · 召唤", "扇形冰锥 · 震地冲击环", "毒液投掷 · 孵化裂殖", "瞬移 · 旋转雷束 · 追踪球" };
+        ArData.bossNames = new string[] { Tr.T("boss.0", "裂谷守卫"), Tr.T("boss.1", "霜棱巨像"), Tr.T("boss.2", "腐蚀母巢"), Tr.T("boss.3", "风暴之眼") };
+        ArData.bossTitles = new string[] { Tr.T("bosstitle.0", "环形弹幕 · 螺旋连射 · 召唤"), Tr.T("bosstitle.1", "扇形冰锥 · 震地冲击环"), Tr.T("bosstitle.2", "毒液投掷 · 孵化裂殖"), Tr.T("bosstitle.3", "瞬移 · 旋转雷束 · 追踪球") };
 
         ArData.perks = new List<PerkDef>();
-        ArData.perks.Add(new PerkDef("加固骨架", "开局生命上限 +10", 3, 120));
-        ArData.perks.Add(new PerkDef("命运骰", "强化选择时多 1 次重掷", 2, 180));
-        ArData.perks.Add(new PerkDef("裂晶磁吸", "裂晶收益 +15%", 3, 150));
-        ArData.perks.Add(new PerkDef("先手馈赠", "开局获得 1 项普通强化", 1, 400));
+        ArData.perks.Add(new PerkDef(Tr.T("perk.0.name", "加固骨架"), Tr.T("perk.0.desc", "开局生命上限 +10"), 3, 120));
+        ArData.perks.Add(new PerkDef(Tr.T("perk.1.name", "命运骰"), Tr.T("perk.1.desc", "强化选择时多 1 次重掷"), 2, 180));
+        ArData.perks.Add(new PerkDef(Tr.T("perk.2.name", "裂晶磁吸"), Tr.T("perk.2.desc", "裂晶收益 +15%"), 3, 150));
+        ArData.perks.Add(new PerkDef(Tr.T("perk.3.name", "先手馈赠"), Tr.T("perk.3.desc", "开局获得 1 项普通强化"), 1, 400));
 
-        ArData.dailyMods = new string[] { "狂潮", "玻璃大炮", "镜之日", "疾风", "富矿" };
-        ArData.dailyModDesc = new string[] { "敌人数量 +40%", "伤害 ×2，生命减半", "反射弹伤害 ×2", "所有单位速度 +20%", "裂晶收益 ×2" };
+        ArData.dailyMods = new string[] { Tr.T("dmod.0", "狂潮"), Tr.T("dmod.1", "玻璃大炮"), Tr.T("dmod.2", "镜之日"), Tr.T("dmod.3", "疾风"), Tr.T("dmod.4", "富矿") };
+        ArData.dailyModDesc = new string[] { Tr.T("dmoddesc.0", "敌人数量 +40%"), Tr.T("dmoddesc.1", "伤害 ×2，生命减半"), Tr.T("dmoddesc.2", "反射弹伤害 ×2"), Tr.T("dmoddesc.3", "所有单位速度 +20%"), Tr.T("dmoddesc.4", "裂晶收益 ×2") };
 
         ArData.achs = new List<AchDef>();
-        ArData.achs.Add(new AchDef("初次登场", "完成第一局", "runs", 1));
-        ArData.achs.Add(new AchDef("百人斩", "累计击杀 500 个敌人", "kills", 500));
-        ArData.achs.Add(new AchDef("千人斩", "累计击杀 3000 个敌人", "kills", 3000));
-        ArData.achs.Add(new AchDef("镜面", "累计完美格挡 50 次", "perfects", 50));
-        ArData.achs.Add(new AchDef("镜之大师", "累计完美格挡 500 次", "perfects", 500));
-        ArData.achs.Add(new AchDef("反戈一击", "用反射弹击杀 100 个敌人", "reflectKills", 100));
-        ArData.achs.Add(new AchDef("守卫陨落", "击败裂谷守卫", "boss0", 1));
-        ArData.achs.Add(new AchDef("碎冰", "击败霜棱巨像", "boss1", 1));
-        ArData.achs.Add(new AchDef("净化", "击败腐蚀母巢", "boss2", 1));
-        ArData.achs.Add(new AchDef("风暴平息", "击败风暴之眼", "boss3", 1));
-        ArData.achs.Add(new AchDef("熔炉征服者", "在霓虹熔炉通关征程", "winMap0", 1));
-        ArData.achs.Add(new AchDef("冰原征服者", "在冰晶回廊通关征程", "winMap1", 1));
-        ArData.achs.Add(new AchDef("沼地征服者", "在毒蚀沼地通关征程", "winMap2", 1));
-        ArData.achs.Add(new AchDef("风暴征服者", "在风暴核心通关征程", "winMap3", 1));
-        ArData.achs.Add(new AchDef("全员出击", "用 4 名角色各通关一次", "winChars", 4));
-        ArData.achs.Add(new AchDef("连击狂潮", "单局达成 50 连击", "bestCombo", 50));
-        ArData.achs.Add(new AchDef("无尽深渊", "无尽模式到达第 25 波", "endlessWave", 25));
-        ArData.achs.Add(new AchDef("每日一战", "完成 3 次每日挑战", "dailies", 3));
-        ArData.achs.Add(new AchDef("收藏家", "解锁全部 5 把武器", "weapons", 5));
-        ArData.achs.Add(new AchDef("技能大师", "累计释放角色技能 100 次", "skills", 100));
-        ArData.achs.Add(new AchDef("毫发无伤", "第 5 波之后整波不受伤", "noHitWaves", 1));
-        ArData.achs.Add(new AchDef("裂晶富翁", "累计获得 5000 裂晶", "shardsTotal", 5000));
-        ArData.achs.Add(new AchDef("构筑师", "单局激活一组共鸣", "resonance", 1));
-        ArData.achs.Add(new AchDef("史诗收藏", "单局获得 3 项史诗强化", "epicRun", 3));
-        ArData.achs.Add(new AchDef("爆破专家", "让爆裂体炸死 30 个其他敌人", "bomberKills", 30));
+        ArData.achs.Add(new AchDef(Tr.T("ach.0.name", "初次登场"), Tr.T("ach.0.desc", "完成第一局"), "runs", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.1.name", "百人斩"), Tr.T("ach.1.desc", "累计击杀 500 个敌人"), "kills", 500));
+        ArData.achs.Add(new AchDef(Tr.T("ach.2.name", "千人斩"), Tr.T("ach.2.desc", "累计击杀 3000 个敌人"), "kills", 3000));
+        ArData.achs.Add(new AchDef(Tr.T("ach.3.name", "镜面"), Tr.T("ach.3.desc", "累计完美格挡 50 次"), "perfects", 50));
+        ArData.achs.Add(new AchDef(Tr.T("ach.4.name", "镜之大师"), Tr.T("ach.4.desc", "累计完美格挡 500 次"), "perfects", 500));
+        ArData.achs.Add(new AchDef(Tr.T("ach.5.name", "反戈一击"), Tr.T("ach.5.desc", "用反射弹击杀 100 个敌人"), "reflectKills", 100));
+        ArData.achs.Add(new AchDef(Tr.T("ach.6.name", "守卫陨落"), Tr.T("ach.6.desc", "击败裂谷守卫"), "boss0", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.7.name", "碎冰"), Tr.T("ach.7.desc", "击败霜棱巨像"), "boss1", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.8.name", "净化"), Tr.T("ach.8.desc", "击败腐蚀母巢"), "boss2", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.9.name", "风暴平息"), Tr.T("ach.9.desc", "击败风暴之眼"), "boss3", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.10.name", "熔炉征服者"), Tr.T("ach.10.desc", "在霓虹熔炉通关征程"), "winMap0", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.11.name", "冰原征服者"), Tr.T("ach.11.desc", "在冰晶回廊通关征程"), "winMap1", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.12.name", "沼地征服者"), Tr.T("ach.12.desc", "在毒蚀沼地通关征程"), "winMap2", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.13.name", "风暴征服者"), Tr.T("ach.13.desc", "在风暴核心通关征程"), "winMap3", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.14.name", "全员出击"), Tr.T("ach.14.desc", "用 4 名角色各通关一次"), "winChars", 4));
+        ArData.achs.Add(new AchDef(Tr.T("ach.15.name", "连击狂潮"), Tr.T("ach.15.desc", "单局达成 50 连击"), "bestCombo", 50));
+        ArData.achs.Add(new AchDef(Tr.T("ach.16.name", "无尽深渊"), Tr.T("ach.16.desc", "无尽模式到达第 25 波"), "endlessWave", 25));
+        ArData.achs.Add(new AchDef(Tr.T("ach.17.name", "每日一战"), Tr.T("ach.17.desc", "完成 3 次每日挑战"), "dailies", 3));
+        ArData.achs.Add(new AchDef(Tr.T("ach.18.name", "收藏家"), Tr.T("ach.18.desc", "解锁全部 5 把武器"), "weapons", 5));
+        ArData.achs.Add(new AchDef(Tr.T("ach.19.name", "技能大师"), Tr.T("ach.19.desc", "累计释放角色技能 100 次"), "skills", 100));
+        ArData.achs.Add(new AchDef(Tr.T("ach.20.name", "毫发无伤"), Tr.T("ach.20.desc", "第 5 波之后整波不受伤"), "noHitWaves", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.21.name", "裂晶富翁"), Tr.T("ach.21.desc", "累计获得 5000 裂晶"), "shardsTotal", 5000));
+        ArData.achs.Add(new AchDef(Tr.T("ach.22.name", "构筑师"), Tr.T("ach.22.desc", "单局激活一组共鸣"), "resonance", 1));
+        ArData.achs.Add(new AchDef(Tr.T("ach.23.name", "史诗收藏"), Tr.T("ach.23.desc", "单局获得 3 项史诗强化"), "epicRun", 3));
+        ArData.achs.Add(new AchDef(Tr.T("ach.24.name", "爆破专家"), Tr.T("ach.24.desc", "让爆裂体炸死 30 个其他敌人"), "bomberKills", 30));
     }
 
     public static int EnemyColor(int kind) {
@@ -170,7 +174,7 @@ public class ArData {
         return 0xFF6FA8FF;
     }
     public static string EnemyName(int kind) {
-        string[] n = new string[] { "突刺", "棱射手", "壁垒", "裂殖", "幼体", "裂谷守卫", "霜棱巨像", "腐蚀母巢", "风暴之眼", "爆裂体", "盾卫" };
+        string[] n = new string[] { Tr.T("enemy.0", "突刺"), Tr.T("enemy.1", "棱射手"), Tr.T("enemy.2", "壁垒"), Tr.T("enemy.3", "裂殖"), Tr.T("enemy.4", "幼体"), Tr.T("enemy.5", "裂谷守卫"), Tr.T("enemy.6", "霜棱巨像"), Tr.T("enemy.7", "腐蚀母巢"), Tr.T("enemy.8", "风暴之眼"), Tr.T("enemy.9", "爆裂体"), Tr.T("enemy.10", "盾卫") };
         return n[kind];
     }
     public static bool IsBoss(int kind) { return kind >= 5 && kind <= 8; }

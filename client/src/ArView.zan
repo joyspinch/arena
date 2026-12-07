@@ -522,16 +522,16 @@ public class ArView {
         G.Circle(40, 42, 24, 0xFF121A2A);
         G.Ring(40, 42, 24, cd.color, 2);
         G.TextC(40, 42, Kit.Txt.First(cd.name), cd.color, 20, true);
-        G.TextL(76, 22, "生命", ArDraw.Dim, 13, true);
-        ArDraw.Bar(112, 15, 230, 15, g.hp / g.maxHp, g.hp < g.maxHp * 0.3 ? 0xFFFF4D5E : ArDraw.Mint, 0xFF1A2232);
-        if (g.shield > 0) { G.Rect(112, 15, 230 * Math.Min(1, g.shield / g.maxHp), 4, 0xFFBFFFE0); }
+        ArDraw.TextFitL(76, 22, Tr.T("hud.hp", "生命"), ArDraw.Dim, 13, 54, true);
+        ArDraw.Bar(134, 15, 208, 15, g.hp / g.maxHp, g.hp < g.maxHp * 0.3 ? 0xFFFF4D5E : ArDraw.Mint, 0xFF1A2232);
+        if (g.shield > 0) { G.Rect(134, 15, 208 * Math.Min(1, g.shield / g.maxHp), 4, 0xFFBFFFE0); }
         G.TextL(350, 22, Convert.ToString((int)Math.Ceiling(g.hp)) + "/" + Convert.ToString((int)g.maxHp), ArDraw.Ink, 14, true);
-        G.TextL(76, 48, "耐力", ArDraw.Dim, 13, true);
-        ArDraw.Bar(112, 42, 230, 10, g.stamina / 100, g.stamina >= (g.ch == 1 ? 18 : 30) ? ArDraw.Cyan : 0xFF2C6C80, 0xFF1A2232);
-        G.TextL(76, 71, "格挡", ArDraw.Dim, 13, true);
+        ArDraw.TextFitL(76, 48, Tr.T("hud.stamina", "耐力"), ArDraw.Dim, 13, 54, true);
+        ArDraw.Bar(134, 42, 208, 10, g.stamina / 100, g.stamina >= (g.ch == 1 ? 18 : 30) ? ArDraw.Cyan : 0xFF2C6C80, 0xFF1A2232);
+        ArDraw.TextFitL(76, 71, Tr.T("hud.parry", "格挡"), ArDraw.Dim, 13, 54, true);
         double pc = g.parryCd > 0 ? 1 - g.parryCd / 0.55 : 1;
-        ArDraw.Bar(112, 66, 110, 7, pc, pc >= 1 ? ArDraw.Gold : 0xFF6E5C24, 0xFF1A2232);
-        G.TextL(232, 71, "完美 " + Convert.ToString(g.perfects), G.A(ArDraw.Gold, 0.9), 13, true);
+        ArDraw.Bar(134, 66, 92, 7, pc, pc >= 1 ? ArDraw.Gold : 0xFF6E5C24, 0xFF1A2232);
+        ArDraw.TextFitL(234, 71, Tr.F("hud.perfect", "完美 {0}", Convert.ToString(g.perfects)), G.A(ArDraw.Gold, 0.9), 13, 130, true);
         // 技能
         double rx = 450; double ry = 42;
         bool full = g.skill >= 100;
@@ -540,26 +540,27 @@ public class ArView {
         int deg = (int)(360 * g.skill / 100);
         if (deg > 0) { G.Arc(rx, ry, 23, 29, -90, -90 + deg, full ? 0xFFFFFFFF : cd.color); }
         ArDraw.SkillIcon(g.ch, rx, ry, 12, full ? 0xFFFFFFFF : cd.color);
-        G.TextL(486, 32, cd.skill, full ? 0xFFFFFFFF : ArDraw.Dim, 15, true);
-        G.TextL(486, 55, full ? "就绪 · 按 Q 释放" : Convert.ToString((int)g.skill) + "%", full ? cd.color : ArDraw.Dim, 13, false);
+        ArDraw.TextFitL(486, 32, cd.skill, full ? 0xFFFFFFFF : ArDraw.Dim, 15, 108, true);
+        ArDraw.TextFitL(486, 55, full ? Tr.T("hud.skillReady", "就绪 · 按 Q 释放") : Convert.ToString((int)g.skill) + "%", full ? cd.color : ArDraw.Dim, 13, 108, false);
         // 武器
         WeaponDef wd = ArData.weapons[g.weapon];
         G.RRect(600, 20, 130, 44, 4, 0xFF111827);
         ArDraw.WeaponIcon(g.weapon, 624, 42, 11, wd.color);
-        G.TextL(644, 34, wd.name, ArDraw.Ink, 13, true);
-        G.TextL(644, 53, ArData.maps[g.map].name, ArDraw.Dim, 12, false);
+        ArDraw.TextFitL(644, 34, wd.name, ArDraw.Ink, 13, 82, true);
+        ArDraw.TextFitL(644, 53, ArData.maps[g.map].name, ArDraw.Dim, 12, 82, false);
         // 波次
-        string wt = g.tutorial ? "教学" : (g.lastWave > 0 ? "第 " + Convert.ToString(g.wave) + " / " + Convert.ToString(g.lastWave) + " 波" : "第 " + Convert.ToString(g.wave) + " 波");
-        G.TextC(840, 28, wt, ArDraw.Ink, 24, true);
-        string sub = g.tutorial ? "跟着提示操作" : (g.bossWave ? "首领波" : "剩余敌人 " + Convert.ToString(g.Remaining()));
-        G.TextC(840, 60, sub, g.bossWave ? ArDraw.Pink : ArDraw.Dim, 13, true);
+        string wt = g.tutorial ? Tr.T("hud.tutorial", "教学") : (g.lastWave > 0 ? Tr.F("hud.waveOf", "第 {0} / {1} 波", Convert.ToString(g.wave), Convert.ToString(g.lastWave)) : Tr.F("hud.wave", "第 {0} 波", Convert.ToString(g.wave)));
+        G.TextC(840, 28, wt, ArDraw.Ink, Tr.Fit(wt, 200, 24, 14), true);
+        string sub = g.tutorial ? Tr.T("hud.followTips", "跟着提示操作") : (g.bossWave ? Tr.T("hud.bossWave", "首领波") : Tr.F("hud.remaining", "剩余敌人 {0}", Convert.ToString(g.Remaining())));
+        G.TextC(840, 60, sub, g.bossWave ? ArDraw.Pink : ArDraw.Dim, Tr.Fit(sub, 200, 13, 10), true);
         G.TextR(1240, 28, Convert.ToString(g.score), ArDraw.Ink, 26, true);
-        G.TextR(1240, 60, (g.mode == ArGame.MDaily ? "每日 · " : (g.mode == ArGame.MEndless ? "无尽 · " : "")) + ArView.Clock(g.time), ArDraw.Dim, 13, false);
+        G.TextR(1240, 60, g.mode == ArGame.MDaily ? Tr.F("hud.dailyClock", "每日 · {0}", ArView.Clock(g.time)) : (g.mode == ArGame.MEndless ? Tr.F("hud.endlessClock", "无尽 · {0}", ArView.Clock(g.time)) : ArView.Clock(g.time)), ArDraw.Dim, 13, false);
         if (g.combo >= 2) {
             double a = Math.Min(1, g.comboT / 0.6);
             int mult = 1 + g.combo / 10;
-            G.TextR(1080, 30, Convert.ToString(g.combo) + " 连击", G.A(ArDraw.Gold, a), 22, true);
-            G.TextR(1080, 58, "倍率 ×" + Convert.ToString(mult), G.A(0xFFFFB86B, a), 13, true);
+            string cs = Tr.F("hud.combo", "{0} 连击", Convert.ToString(g.combo));
+            G.TextR(1080, 30, cs, G.A(ArDraw.Gold, a), Tr.Fit(cs, 140, 22, 13), true);
+            G.TextR(1080, 58, Tr.F("hud.mult", "倍率 ×{0}", Convert.ToString(mult)), G.A(0xFFFFB86B, a), 13, true);
             G.Rect(1080 - 100 * (g.comboT / 2.2), 68, 100 * (g.comboT / 2.2), 3, G.A(ArDraw.Gold, a));
         }
         // 已获强化
@@ -579,7 +580,7 @@ public class ArView {
             if (!g.Reso(t)) { continue; }
             G.RRect(ArGame.AX + 10, ry2, 150, 22, 4, 0xC00C111C);
             G.Rect(ArGame.AX + 10, ry2, 3, 22, ArData.tagColors[t]);
-            G.TextL(ArGame.AX + 20, ry2 + 11, "共鸣 · " + ArData.tagNames[t], ArData.tagColors[t], 12, true);
+            ArDraw.TextFitL(ArGame.AX + 20, ry2 + 11, Tr.F("hud.reso", "共鸣 · {0}", ArData.tagNames[t]), ArData.tagColors[t], 12, 136, true);
             ry2 = ry2 + 26;
         }
         if (g.boss != null) { ArView.BossBar(g); }
@@ -590,9 +591,9 @@ public class ArView {
         double w = 560; double x = G.W / 2 - w / 2; double y = ArGame.AY + 14;
         G.RRect(x - 10, y - 6, w + 20, 34, 4, 0xC0080B12);
         int col = ArData.EnemyColor(b.kind);
-        G.TextL(x, y + 6, ArData.bossNames[b.kind - 5], col, 14, true);
+        ArDraw.TextFitL(x, y + 6, ArData.bossNames[b.kind - 5], col, 14, 76, true);
         ArDraw.Bar(x + 80, y + 1, w - 80, 12, b.hp / b.maxHp, col, 0xFF2A1020);
-        if (b.hp < b.maxHp * 0.5) { G.TextR(x + w, y + 22, "狂暴", G.A(col, 0.7 + 0.3 * Math.Sin(ArView.time * 10)), 12, true); }
+        if (b.hp < b.maxHp * 0.5) { G.TextR(x + w, y + 22, Tr.T("hud.rage", "狂暴"), G.A(col, 0.7 + 0.3 * Math.Sin(ArView.time * 10)), 12, true); }
     }
 
     public static void Banner(ArGame g) {
@@ -604,23 +605,23 @@ public class ArView {
         int col = g.bossWave ? ArData.EnemyColor(5 + g.bossId) : ArData.maps[g.map].accent;
         G.Rect(G.W / 2 - w / 2, cy - 46, w, 2, G.A(col, a));
         G.Rect(G.W / 2 - w / 2, cy + 44, w, 2, G.A(col, a));
-        string title = g.bossWave ? "警告 · " + ArData.bossNames[g.bossId] + "降临" : "第 " + Convert.ToString(g.wave) + " 波";
-        G.TextC(G.W / 2, cy - 12, title, G.A(0xFFFFFFFF, a), 34, true);
+        string title = g.bossWave ? Tr.F("banner.boss", "警告 · {0}降临", ArData.bossNames[g.bossId]) : Tr.F("hud.wave", "第 {0} 波", Convert.ToString(g.wave));
+        G.TextC(G.W / 2, cy - 12, title, G.A(0xFFFFFFFF, a), Tr.Fit(title, 600, 34, 20), true);
         string tip = g.bossWave ? ArData.bossTitles[g.bossId] : ArView.WaveTip(g);
-        G.TextC(G.W / 2, cy + 26, tip, G.A(col, a), 16, false);
+        G.TextC(G.W / 2, cy + 26, tip, G.A(col, a), Tr.Fit(tip, 600, 16, 11), false);
     }
 
     static string WaveTip(ArGame g) {
         int w = g.wave;
-        if (w == 1) { return "WASD 移动 · 按住左键射击 · 空格冲刺"; }
-        if (w == 2) { return "棱射手登场：光球命中前按右键 / E 完美格挡，把它反射回去"; }
-        if (w == 3) { return "裂殖体死后会分裂成两只幼体"; }
-        if (w == 4) { return "壁垒亮出红线后会直线冲锋：侧身闪开，或格挡把它震晕"; }
-        if (w == 6) { return "爆裂体贴身会自爆，也会炸伤旁边的敌人 —— 引它进敌群"; }
-        if (w == 8) { return "盾卫正面挡子弹：绕到侧面，或用反射弹 / 棱光矛破盾"; }
-        if (g.map == 1 && w == 7) { return "冰面上加速和刹车都很慢，冲刺能帮你脱身"; }
-        if (g.map == 2 && w == 7) { return "毒池持续掉血，别被敌人逼进去"; }
-        if (g.map == 3 && w == 7) { return "中央立柱会定时放出雷束：看箭头判断旋转方向"; }
-        return "连击越高倍率越高 · 技能满了按 Q";
+        if (w == 1) { return Tr.T("tip.w1", "WASD 移动 · 按住左键射击 · 空格冲刺"); }
+        if (w == 2) { return Tr.T("tip.w2", "棱射手登场：光球命中前按右键 / E 完美格挡，把它反射回去"); }
+        if (w == 3) { return Tr.T("tip.w3", "裂殖体死后会分裂成两只幼体"); }
+        if (w == 4) { return Tr.T("tip.w4", "壁垒亮出红线后会直线冲锋：侧身闪开，或格挡把它震晕"); }
+        if (w == 6) { return Tr.T("tip.w6", "爆裂体贴身会自爆，也会炸伤旁边的敌人 —— 引它进敌群"); }
+        if (w == 8) { return Tr.T("tip.w8", "盾卫正面挡子弹：绕到侧面，或用反射弹 / 棱光矛破盾"); }
+        if (g.map == 1 && w == 7) { return Tr.T("tip.ice", "冰面上加速和刹车都很慢，冲刺能帮你脱身"); }
+        if (g.map == 2 && w == 7) { return Tr.T("tip.toxic", "毒池持续掉血，别被敌人逼进去"); }
+        if (g.map == 3 && w == 7) { return Tr.T("tip.storm", "中央立柱会定时放出雷束：看箭头判断旋转方向"); }
+        return Tr.T("tip.default", "连击越高倍率越高 · 技能满了按 Q");
     }
 }

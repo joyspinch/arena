@@ -25,7 +25,7 @@ public class ArMain {
             while (!app.stopped && guard < 1000000) { app.Step(null, 1.0 / 60.0); guard = guard + 1; }
             return;
         }
-        GuiHost host = new GuiHost("裂谷竞技", 1280, 720, 16);
+        Game.Foundation.Gui.GuiHost host = new Game.Foundation.Gui.GuiHost("裂谷竞技", 1280, 720, 16);
         host.Run(new ArApp());
     }
 }
