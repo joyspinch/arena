@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Game.Foundation.Gui;
+using Zan.Gui;
+using Zan.Game.Foundation.Gui;
 using Kit;
 using Arena;
 
@@ -38,7 +38,7 @@ public class ArApp : IGuiHostLoop {
     // 成就提示
     List<int> achQueue; double achT;
 
-    public void Start(Game.Foundation.Gui.GuiHost h) { this.Init(); KitWin.Init(h, "zan-arena"); }
+    public void Start(Zan.Game.Foundation.Gui.GuiHost h) { this.Init(); KitWin.Init(h, "zan-arena"); }
 
     public void Init() {
         if (Environment.GetEnvironmentVariable("KIT_GPU") != "1") { Canvas.SetBackend(0); }
@@ -244,7 +244,7 @@ public class ArApp : IGuiHostLoop {
     }
 
     // ---------------- 输入 ----------------
-    public void Event(Game.Foundation.Gui.GuiHost h, int kind, int code) {
+    public void Event(Zan.Game.Foundation.Gui.GuiHost h, int kind, int code) {
         if (KitWin.Key(kind, code)) { return; }
         if (kind == 2 && code == 0) { this.clicked = true; this.mouseL = true; }
         if (kind == 3 && code == 0) { this.mouseL = false; }
@@ -292,10 +292,10 @@ public class ArApp : IGuiHostLoop {
         this.Go(SMenu);
     }
 
-    public void FixedUpdate(Game.Foundation.Gui.GuiHost h, int dt) { }
+    public void FixedUpdate(Zan.Game.Foundation.Gui.GuiHost h, int dt) { }
     bool K(int c) { return this.keys[c]; }
 
-    public void Update(Game.Foundation.Gui.GuiHost h, int dms) {
+    public void Update(Zan.Game.Foundation.Gui.GuiHost h, int dms) {
         double dt = Math.Min(0.04, Math.Max(0.001, dms / 1000.0));
         this.mx = G.MouseX(h.MouseX()); this.my = G.MouseY(h.MouseY());
         KitWin.Update();
@@ -304,7 +304,7 @@ public class ArApp : IGuiHostLoop {
     }
 
     // h 可为 null（无头冒烟 / 巡演）
-    public void Step(Game.Foundation.Gui.GuiHost h, double dt) {
+    public void Step(Zan.Game.Foundation.Gui.GuiHost h, double dt) {
         if (this.smokeFrames > 0) { dt = 1.0 / 60.0; }
         this.time = this.time + dt;
         ArView.time = this.time;
@@ -409,7 +409,7 @@ public class ArApp : IGuiHostLoop {
     }
 
     // ================= 渲染 =================
-    public void Render(Game.Foundation.Gui.GuiHost h, Canvas c, double alpha) { this.Frame(c, h.StageWidth(), h.StageHeight()); }
+    public void Render(Zan.Game.Foundation.Gui.GuiHost h, Canvas c, double alpha) { this.Frame(c, h.StageWidth(), h.StageHeight()); }
 
     void Frame(Canvas c, int sw, int sh) {
         G.Begin(c, sw, sh);
@@ -1171,7 +1171,7 @@ public class ArApp : IGuiHostLoop {
         ArDraw.Bar(x + 68, y + 58, w - 90, 5, Math.Min(1, t / 0.8), ArDraw.Gold, 0xFF2A2A1A);
     }
 
-    public void Stop(Game.Foundation.Gui.GuiHost h) {
+    public void Stop(Zan.Game.Foundation.Gui.GuiHost h) {
         if (this.screen == SPlay && this.g.phase != ArGame.POver) { this.Bank(); }
         this.meta.Save();
     }
