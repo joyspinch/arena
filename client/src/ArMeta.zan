@@ -27,7 +27,7 @@ public class ArMeta {
         }
         string over = Environment.GetEnvironmentVariable("ARENA_SAVE_DIR");
         if (over != null && over != "") { dir = over; }
-        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
         this.path = Path.Combine(dir, name + ".txt");
         this.newAch = new List<int>();
         this.Load();
@@ -53,8 +53,14 @@ public class ArMeta {
         string s = "";
         for (int i = 0; i < this.keys.Count; i = i + 1) { s = s + this.keys[i] + "=" + this.vals[i] + "\n"; }
         string tmp = this.path + ".tmp";
-        File.WriteAllText(tmp, s);
-        try { File.Move(tmp, this.path); } catch (Exception e) { File.WriteAllText(this.path, s); }
+        try {
+            File.WriteAllText(tmp, s);
+            try { File.Move(tmp, this.path); } catch (Exception e) { File.WriteAllText(this.path, s); }
+        } finally {
+            if (File.Exists(tmp)) {
+                try { File.Delete(tmp); } catch (Exception e) { }
+            }
+        }
     }
 
     public void ResetAll() {

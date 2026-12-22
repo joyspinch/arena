@@ -39,34 +39,81 @@ public class ArAudio {
     public static double now;
 
     public static void Init(bool startMuted) {
+        ArAudio.Shutdown();
         ArAudio.muted = startMuted;
         if (Environment.GetEnvironmentVariable("KIT_MUTE") == "1") { ArAudio.muted = true; return; }
         if (!Audio.Open()) { return; }
-        ArAudio.rng = new KRng(9137);
-        string dir = Path.Combine(Path.GetTempPath(), "zan-arena-sfx-v3");
-        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
-        ArAudio.sShoot = ArAudio.Make(dir, "shoot", ArAudio.Zap(1400, 520, 0.07, 0.32));
-        ArAudio.sEnemyShot = ArAudio.Make(dir, "eshot", ArAudio.Zap(520, 260, 0.16, 0.35));
-        ArAudio.sHit = ArAudio.Make(dir, "hit", ArAudio.Noise(0.05, 0.5, 0.45, 60));
-        ArAudio.sKill = ArAudio.Make(dir, "kill", ArAudio.Pop(0.22));
-        ArAudio.sParry = ArAudio.Make(dir, "parry", ArAudio.Zap(900, 1300, 0.09, 0.3));
-        ArAudio.sPerfect = ArAudio.Make(dir, "perfect", ArAudio.Clang(0.55));
-        ArAudio.sDash = ArAudio.Make(dir, "dash", ArAudio.Whoosh(0.18));
-        ArAudio.sHurt = ArAudio.Make(dir, "hurt", ArAudio.Zap(260, 90, 0.22, 0.6));
-        ArAudio.sPickup = ArAudio.Make(dir, "pickup", ArAudio.Arp(new double[] { 880, 1174.7, 1760 }, 0.05, 0.3));
-        ArAudio.sWave = ArAudio.Make(dir, "wave", ArAudio.Arp(new double[] { 220, 329.6, 440, 659.3 }, 0.09, 0.4));
-        ArAudio.sUpgrade = ArAudio.Make(dir, "upgrade", ArAudio.Arp(new double[] { 523.3, 659.3, 784, 1046.5, 1318.5 }, 0.06, 0.35));
-        ArAudio.sRiftOpen = ArAudio.Make(dir, "riftopen", ArAudio.Zap(80, 600, 0.9, 0.5));
-        ArAudio.sRiftBoom = ArAudio.Make(dir, "riftboom", ArAudio.Boom(1.1));
-        ArAudio.sBoss = ArAudio.Make(dir, "boss", ArAudio.Horn(1.4));
-        ArAudio.sOver = ArAudio.Make(dir, "over", ArAudio.Arp(new double[] { 440, 349.2, 293.7, 220, 146.8 }, 0.16, 0.45));
-        ArAudio.sButton = ArAudio.Make(dir, "button", ArAudio.Zap(1200, 1600, 0.04, 0.25));
-        ArAudio.sWin = ArAudio.Make(dir, "win", ArAudio.Arp(new double[] { 392, 523.3, 659.3, 784, 1046.5, 1318.5, 1568 }, 0.08, 0.4));
-        ArAudio.sAch = ArAudio.Make(dir, "ach", ArAudio.Arp(new double[] { 1046.5, 1318.5, 1568, 2093 }, 0.05, 0.3));
-        ArAudio.music = ArAudio.Make(dir, "music", ArAudio.Music());
-        ArAudio.ok = true;
-        if (ArAudio.muted) { Audio.SetVolume(0.0); }
-        ArAudio.musicVoice = ArAudio.music.PlayLooping(0.40 * ArAudio.musicVol);
+        bool ready = false;
+        try {
+            ArAudio.rng = new KRng(9137);
+            string dir = Path.Combine(Path.GetTempPath(), "zan-arena-sfx-v3");
+            if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
+            ArAudio.sShoot = ArAudio.Make(dir, "shoot", ArAudio.Zap(1400, 520, 0.07, 0.32));
+            ArAudio.sEnemyShot = ArAudio.Make(dir, "eshot", ArAudio.Zap(520, 260, 0.16, 0.35));
+            ArAudio.sHit = ArAudio.Make(dir, "hit", ArAudio.Noise(0.05, 0.5, 0.45, 60));
+            ArAudio.sKill = ArAudio.Make(dir, "kill", ArAudio.Pop(0.22));
+            ArAudio.sParry = ArAudio.Make(dir, "parry", ArAudio.Zap(900, 1300, 0.09, 0.3));
+            ArAudio.sPerfect = ArAudio.Make(dir, "perfect", ArAudio.Clang(0.55));
+            ArAudio.sDash = ArAudio.Make(dir, "dash", ArAudio.Whoosh(0.18));
+            ArAudio.sHurt = ArAudio.Make(dir, "hurt", ArAudio.Zap(260, 90, 0.22, 0.6));
+            ArAudio.sPickup = ArAudio.Make(dir, "pickup", ArAudio.Arp(new double[] { 880, 1174.7, 1760 }, 0.05, 0.3));
+            ArAudio.sWave = ArAudio.Make(dir, "wave", ArAudio.Arp(new double[] { 220, 329.6, 440, 659.3 }, 0.09, 0.4));
+            ArAudio.sUpgrade = ArAudio.Make(dir, "upgrade", ArAudio.Arp(new double[] { 523.3, 659.3, 784, 1046.5, 1318.5 }, 0.06, 0.35));
+            ArAudio.sRiftOpen = ArAudio.Make(dir, "riftopen", ArAudio.Zap(80, 600, 0.9, 0.5));
+            ArAudio.sRiftBoom = ArAudio.Make(dir, "riftboom", ArAudio.Boom(1.1));
+            ArAudio.sBoss = ArAudio.Make(dir, "boss", ArAudio.Horn(1.4));
+            ArAudio.sOver = ArAudio.Make(dir, "over", ArAudio.Arp(new double[] { 440, 349.2, 293.7, 220, 146.8 }, 0.16, 0.45));
+            ArAudio.sButton = ArAudio.Make(dir, "button", ArAudio.Zap(1200, 1600, 0.04, 0.25));
+            ArAudio.sWin = ArAudio.Make(dir, "win", ArAudio.Arp(new double[] { 392, 523.3, 659.3, 784, 1046.5, 1318.5, 1568 }, 0.08, 0.4));
+            ArAudio.sAch = ArAudio.Make(dir, "ach", ArAudio.Arp(new double[] { 1046.5, 1318.5, 1568, 2093 }, 0.05, 0.3));
+            ArAudio.music = ArAudio.Make(dir, "music", ArAudio.Music());
+            ArAudio.ok = true;
+            if (ArAudio.muted) { Audio.SetVolume(0.0); }
+            ArAudio.musicVoice = ArAudio.music.PlayLooping(0.40 * ArAudio.musicVol);
+            ready = true;
+        } finally {
+            if (!ready) {
+                ArAudio.Shutdown();
+            }
+        }
+    }
+
+    static void CloseClip(ref AudioClip c) {
+        if (c != null) {
+            c.Close();
+            c = null;
+        }
+    }
+
+    public static void Shutdown() {
+        ArAudio.ok = false;
+        if (ArAudio.musicVoice != null) {
+            ArAudio.musicVoice.Stop();
+            ArAudio.musicVoice = null;
+        }
+        ArAudio.CloseClip(ref ArAudio.sShoot);
+        ArAudio.CloseClip(ref ArAudio.sEnemyShot);
+        ArAudio.CloseClip(ref ArAudio.sHit);
+        ArAudio.CloseClip(ref ArAudio.sKill);
+        ArAudio.CloseClip(ref ArAudio.sParry);
+        ArAudio.CloseClip(ref ArAudio.sPerfect);
+        ArAudio.CloseClip(ref ArAudio.sDash);
+        ArAudio.CloseClip(ref ArAudio.sHurt);
+        ArAudio.CloseClip(ref ArAudio.sPickup);
+        ArAudio.CloseClip(ref ArAudio.sWave);
+        ArAudio.CloseClip(ref ArAudio.sUpgrade);
+        ArAudio.CloseClip(ref ArAudio.sRiftOpen);
+        ArAudio.CloseClip(ref ArAudio.sRiftBoom);
+        ArAudio.CloseClip(ref ArAudio.sBoss);
+        ArAudio.CloseClip(ref ArAudio.sOver);
+        ArAudio.CloseClip(ref ArAudio.sButton);
+        ArAudio.CloseClip(ref ArAudio.sWin);
+        ArAudio.CloseClip(ref ArAudio.sAch);
+        ArAudio.CloseClip(ref ArAudio.music);
+        if (Audio.IsOpen()) {
+            Audio.StopAll();
+            Audio.Close();
+        }
     }
 
     static AudioClip Make(string dir, string name, float[] pcm) {

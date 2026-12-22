@@ -20,9 +20,13 @@ public class ArMain {
             // 无头：不开窗口，按固定步长直接跑逻辑；巡演截图走离屏画布
             ArApp app = new ArApp();
             app.headless = true;
-            app.Init();
-            int guard = 0;
-            while (!app.stopped && guard < 1000000) { app.Step(null, 1.0 / 60.0); guard = guard + 1; }
+            try {
+                app.Init();
+                int guard = 0;
+                while (!app.stopped && guard < 1000000) { app.Step(null, 1.0 / 60.0); guard = guard + 1; }
+            } finally {
+                app.Stop(null);
+            }
             return;
         }
         Zan.Game.Foundation.Gui.GuiHost host = new Zan.Game.Foundation.Gui.GuiHost("裂谷竞技", 1280, 720, 16);

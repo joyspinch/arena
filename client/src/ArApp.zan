@@ -38,9 +38,20 @@ public class ArApp : IGuiHostLoop {
     // 成就提示
     List<int> achQueue; double achT;
 
-    public void Start(Zan.Game.Foundation.Gui.GuiHost h) { this.Init(); KitWin.Init(h, "zan-arena"); }
+    public void Start(Zan.Game.Foundation.Gui.GuiHost h) {
+        bool ready = false;
+        this.Init();
+        try {
+            KitWin.Init(h, "zan-arena");
+            ready = true;
+        } finally {
+            if (!ready) { Snap.Close(); ArAudio.Shutdown(); }
+        }
+    }
 
     public void Init() {
+        bool ready = false;
+        try {
         if (Environment.GetEnvironmentVariable("KIT_GPU") != "1") { Canvas.SetBackend(0); }
         LangData.Register();
         Tr.Init("zan-arena");
@@ -62,6 +73,10 @@ public class ArApp : IGuiHostLoop {
         string smoke = Environment.GetEnvironmentVariable("ARENA_SMOKE");
         if (smoke != null && smoke != "") { this.smokeFrames = Convert.ToInt32(smoke); this.demo = true; this.StartRun(ArGame.MCampaign, 0, 0, 0, 1); }
         if (Tr.NeedsPick() && !this.demo && (this.tour == null || this.tour == "")) { this.screen = SLang; }
+        ready = true;
+        } finally {
+            if (!ready) { Snap.Close(); ArAudio.Shutdown(); }
+        }
     }
 
     public static string DateStr(int d) {
@@ -1172,8 +1187,13 @@ public class ArApp : IGuiHostLoop {
     }
 
     public void Stop(Zan.Game.Foundation.Gui.GuiHost h) {
-        if (this.screen == SPlay && this.g.phase != ArGame.POver) { this.Bank(); }
-        this.meta.Save();
+        try {
+            if (this.screen == SPlay && this.g != null && this.g.phase != ArGame.POver) { this.Bank(); }
+            if (this.meta != null) { this.meta.Save(); }
+        } finally {
+            Snap.Close();
+            ArAudio.Shutdown();
+        }
     }
 
     // ---------------- 巡演截图（可无头） ----------------
